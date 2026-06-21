@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { qvacChat } from '../lib/qvac-client';
 
 interface ToolExecution {
   toolName: string;
@@ -21,50 +22,46 @@ export const ChatFeed: React.FC = () => {
   ]);
   const [input, setInput] = useState('');
 
-  const handleSend = () => {
+  const [modelType, setModelType] = useState<'local' | 'qvac'>('local');
+
+  const handleSend = async () => {
     if (!input.trim()) return;
     
     const newUserMsg: Message = { id: Date.now().toString(), sender: 'user', text: input };
     setMessages(prev => [...prev, newUserMsg]);
     setInput('');
 
-    // Mock MCP Tool Response
-    setTimeout(() => {
-      const isSwap = newUserMsg.text.toLowerCase().includes('swap');
-      
-      if (isSwap) {
-        setMessages(prev => [...prev, {
-          id: (Date.now() + 1).toString(),
-          sender: 'agent',
-          text: 'I will prepare the swap for you. Please approve the prompt in your wallet.',
-          tools: [{
-            toolName: 'prepare_swap',
-            status: 'paused',
-            args: { tokenIn: 'USDT', tokenOut: 'BCH', amountIn: 50 },
-            message: 'Signature requested from WDK Wallet.'
-          }]
-        }]);
+    // Call the QVAC Engine via IPC
+    const aiResponse = await qvacChat(newUserMsg.text, modelType);
+    
+    const newAgentMsg: Message = {
+      id: (Date.now() + 1).toString(),
+      sender: 'agent',
+      text: aiResponse.text,
+      tools: aiResponse.toolCall ? [{
+        toolName: aiResponse.toolCall.toolName,
+        status: 'paused',
+        args: aiResponse.toolCall.args,
+        message: 'Signature requested from WDK Wallet.'
+      }] : undefined
+    };
 
-        // Mock resume after "signing"
-        setTimeout(() => {
-          setMessages(prev => {
-            const updated = [...prev];
-            const lastMsg = updated[updated.length - 1];
-            if (lastMsg.tools) {
-              lastMsg.tools[0].status = 'completed';
-              lastMsg.tools[0].result = 'Transaction signed and broadcasted. TxID: 0xabc123...';
-            }
-            return updated;
-          });
-        }, 3000);
-      } else {
-        setMessages(prev => [...prev, {
-          id: (Date.now() + 1).toString(),
-          sender: 'agent',
-          text: 'I can help you with that.'
-        }]);
-      }
-    }, 1000);
+    setMessages(prev => [...prev, newAgentMsg]);
+
+    // If there is a tool call, we simulate the WDK wallet signature resolution
+    if (aiResponse.toolCall) {
+      setTimeout(() => {
+        setMessages(prev => {
+          const updated = [...prev];
+          const lastMsg = updated[updated.length - 1];
+          if (lastMsg.tools) {
+            lastMsg.tools[0].status = 'completed';
+            lastMsg.tools[0].result = 'Transaction signed and broadcasted via Intent Network. TxID: 0xabc123...';
+          }
+          return updated;
+        });
+      }, 3000);
+    }
   };
 
   return (
@@ -106,7 +103,11 @@ export const ChatFeed: React.FC = () => {
       
       <div className="p-4 border-t border-gray-800 bg-gray-900">
         <div className="max-w-4xl mx-auto flex gap-4">
-          <select className="bg-gray-800 text-white px-4 py-4 rounded-xl border border-gray-700 focus:outline-none focus:border-orange-500 cursor-pointer">
+          <select 
+            value={modelType}
+            onChange={(e) => setModelType(e.target.value as 'local' | 'qvac')}
+            className="bg-gray-800 text-white px-4 py-4 rounded-xl border border-gray-700 focus:outline-none focus:border-orange-500 cursor-pointer"
+          >
             <option value="local">Local Hardware Model</option>
             <option value="qvac">QVAC Shared Network (USDT)</option>
           </select>
