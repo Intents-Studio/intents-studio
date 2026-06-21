@@ -4,7 +4,10 @@ import ReactDOM from 'react-dom/client'
 import App from './App.tsx'
 import { ThemeProvider } from '@/context/theme-provider'
 import { LanguageProvider } from '@/context/language-provider'
-import { WalletProvider } from '@/context/wallet-provider'
+import { WDKProvider } from '@/context/WDKProvider'
+import { ExternalBCHWalletProvider } from '@/context/ExternalBCHWalletProvider'
+import { BCHWalletProvider } from '@/context/BCHWalletProvider'
+import { BCHSwapProvider } from '@/context/BCHSwapContext'
 import { Toaster } from '@/components/ui/sonner'
 import './index.css'
 import { SolanaWalletProvider } from '@/context/SolanaWalletProvider'
@@ -16,12 +19,18 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         <QueryClientProvider client={queryClient}>
             <ThemeProvider defaultTheme="dark" storageKey="vite-ui-theme">
                 <LanguageProvider>
-                    <WalletProvider>
-                        <SolanaWalletProvider>
-                            <App />
-                            <Toaster />
-                        </SolanaWalletProvider>
-                    </WalletProvider>
+                    <WDKProvider>
+                        <ExternalBCHWalletProvider>
+                            <BCHWalletProvider>
+                                <SolanaWalletProvider>
+                                    <BCHSwapProvider>
+                                        <App />
+                                        <Toaster />
+                                    </BCHSwapProvider>
+                                </SolanaWalletProvider>
+                            </BCHWalletProvider>
+                        </ExternalBCHWalletProvider>
+                    </WDKProvider>
                 </LanguageProvider>
             </ThemeProvider>
         </QueryClientProvider>
