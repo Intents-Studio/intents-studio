@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
-import { qvacChat } from '../lib/qvac-client';
+import { qvacChat } from '../../lib/qvac-client';
+import { useBCHSwap } from '@/context/BCHSwapContext';
+import { useWDK } from '@/context/WDKProvider';
 
 interface ToolExecution {
   toolName: string;
@@ -13,6 +15,7 @@ interface Message {
   id: string;
   sender: 'user' | 'agent';
   text: string;
+  thought?: string;
   tools?: ToolExecution[];
 }
 
@@ -24,6 +27,63 @@ export const ChatFeed: React.FC = () => {
 
   const [modelType, setModelType] = useState<'local' | 'qvac'>('local');
 
+  const { executeSwap, detectSwapType } = useBCHSwap();
+  const { bchAddress } = useWDK();
+
+  const processSwapTool = async (args: any, messageIdToUpdate: string) => {
+    // mock tokens based on args
+    const sellToken: any = {
+        symbol: args.tokenIn || 'BCH',
+        name: args.tokenIn || 'Bitcoin Cash',
+        decimals: 8,
+        chain: 'bch',
+        type: args.tokenIn === 'BCH' ? 'native' : 'cashtoken',
+        categoryId: args.tokenIn === 'USDT' ? '9ddfe665d1d6a6d091e9f1a0ba7592cf1a2c3eb23a1a681fffc5e6b19a16f86a' : undefined
+    };
+    const buyToken: any = {
+        symbol: args.tokenOut || 'USDT',
+        name: args.tokenOut || 'USDT',
+        decimals: args.tokenOut === 'USDT' ? 18 : 8,
+        chain: 'bch', 
+        type: args.tokenOut === 'BCH' ? 'native' : 'cashtoken',
+        categoryId: args.tokenOut === 'USDT' ? '9ddfe665d1d6a6d091e9f1a0ba7592cf1a2c3eb23a1a681fffc5e6b19a16f86a' : undefined
+    };
+
+    const swapType = detectSwapType(sellToken.chain, buyToken.chain);
+    
+    try {
+        await executeSwap({
+            sellToken,
+            buyToken,
+            sellAmount: Number(args.amountIn) || 1,
+            buyAmount: Number(args.amountOut || (Number(args.amountIn) || 1) * 0.9),
+            swapType,
+            orderType: 'market',
+        }, bchAddress || 'bitcoincash:qpz6f5x60nuzwpx83f7t305vjngfcz8kkgd6gzhq8w');
+
+        // Update message to completed
+        setMessages(prev => {
+           const updated = [...prev];
+           const targetMsg = updated.find(m => m.id === messageIdToUpdate);
+           if (targetMsg?.tools) {
+             targetMsg.tools[0].status = 'completed';
+             targetMsg.tools[0].result = 'Transaction signed and broadcasted successfully.';
+           }
+           return updated;
+        });
+    } catch (e: any) {
+        setMessages(prev => {
+           const updated = [...prev];
+           const targetMsg = updated.find(m => m.id === messageIdToUpdate);
+           if (targetMsg?.tools) {
+             targetMsg.tools[0].status = 'completed';
+             targetMsg.tools[0].result = `Error: ${e.message}`;
+           }
+           return updated;
+        });
+    }
+  };
+
   const handleSend = async () => {
     if (!input.trim()) return;
     
@@ -31,12 +91,61 @@ export const ChatFeed: React.FC = () => {
     setMessages(prev => [...prev, newUserMsg]);
     setInput('');
 
-    // Call the QVAC Engine via IPC
+    if (modelType === 'qvac') {
+      // PHASE 5: Pre-Paid Auto Swap AI Compute
+      const paymentMsgId = (Date.now() + 1).toString();
+      const paymentToolCall: Message = {
+        id: paymentMsgId,
+        sender: 'agent',
+        thought: "User selected QVAC Shared Network. Initiating auto-swap to pay 1 USDT for decentralized AI compute.",
+        text: "",
+        tools: [{
+          toolName: "prepare_bch_swap",
+          status: "paused",
+          args: { tokenIn: "BCH", tokenOut: "USDT", amountIn: 1, isComputePayment: true },
+          message: "Awaiting WDK Wallet Signature to pay for compute."
+        }]
+      };
+      
+      setMessages(prev => [...prev, paymentToolCall]);
+
+      // Execute WDK signing flow
+      await processSwapTool(paymentToolCall.tools![0].args, paymentMsgId);
+
+      // Compute is paid! Now actually execute the prompt
+      const aiResponse = await qvacChat(newUserMsg.text, modelType);
+      
+      const newAgentMsgId = (Date.now() + 2).toString();
+      const newAgentMsg: Message = {
+        id: newAgentMsgId,
+        sender: 'agent',
+        thought: aiResponse.thought,
+        text: aiResponse.text,
+        tools: aiResponse.toolCall ? [{
+          toolName: aiResponse.toolCall.toolName,
+          status: 'paused',
+          args: aiResponse.toolCall.args,
+          message: 'Signature requested from WDK Wallet.'
+        }] : undefined
+      };
+
+      setMessages(prev => [...prev, newAgentMsg]);
+
+      if (aiResponse.toolCall) {
+        await processSwapTool(aiResponse.toolCall.args, newAgentMsgId);
+      }
+      
+      return;
+    }
+
+    // Default Local Hardware execution (No compute fee)
     const aiResponse = await qvacChat(newUserMsg.text, modelType);
     
+    const newAgentMsgId = (Date.now() + 1).toString();
     const newAgentMsg: Message = {
-      id: (Date.now() + 1).toString(),
+      id: newAgentMsgId,
       sender: 'agent',
+      thought: aiResponse.thought,
       text: aiResponse.text,
       tools: aiResponse.toolCall ? [{
         toolName: aiResponse.toolCall.toolName,
@@ -48,19 +157,9 @@ export const ChatFeed: React.FC = () => {
 
     setMessages(prev => [...prev, newAgentMsg]);
 
-    // If there is a tool call, we simulate the WDK wallet signature resolution
+    // If there is a tool call, we execute the WDK wallet signature resolution
     if (aiResponse.toolCall) {
-      setTimeout(() => {
-        setMessages(prev => {
-          const updated = [...prev];
-          const lastMsg = updated[updated.length - 1];
-          if (lastMsg.tools) {
-            lastMsg.tools[0].status = 'completed';
-            lastMsg.tools[0].result = 'Transaction signed and broadcasted via Intent Network. TxID: 0xabc123...';
-          }
-          return updated;
-        });
-      }, 3000);
+      await processSwapTool(aiResponse.toolCall.args, newAgentMsgId);
     }
   };
 
@@ -70,6 +169,20 @@ export const ChatFeed: React.FC = () => {
         {messages.map(msg => (
           <div key={msg.id} className={`flex ${msg.sender === 'user' ? 'justify-end' : 'justify-start'}`}>
             <div className={`max-w-2xl rounded-2xl p-4 ${msg.sender === 'user' ? 'bg-orange-600 text-white' : 'bg-gray-800 border border-gray-700'}`}>
+              
+              {/* Claude Code Style Thought Renderer */}
+              {msg.thought && (
+                <details className="mb-4 text-sm bg-gray-900 border border-gray-700 rounded-lg overflow-hidden group">
+                  <summary className="p-3 cursor-pointer text-gray-400 font-mono font-bold hover:text-gray-300 transition-colors list-none flex items-center">
+                    <span className="mr-2">🧠</span>
+                    Agent Reasoning Process
+                  </summary>
+                  <div className="p-4 pt-0 text-gray-400 font-mono whitespace-pre-wrap border-t border-gray-800">
+                    {msg.thought}
+                  </div>
+                </details>
+              )}
+
               <p className="mb-2 whitespace-pre-wrap">{msg.text}</p>
               
               {/* Claude Code Style Tool Renderer */}

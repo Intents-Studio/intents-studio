@@ -32,14 +32,15 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
         },
       },
       {
-        name: "prepare_swap",
-        description: "Prepares a cross-chain intent swap and generates the payload for the WDK wallet to sign.",
+        name: "prepare_bch_swap",
+        description: "Prepares a same-chain BCH/CashToken swap or BCH-to-Solana ZK swap.",
         inputSchema: {
           type: "object",
           properties: {
             tokenIn: { type: "string" },
             tokenOut: { type: "string" },
             amountIn: { type: "number" },
+            isComputePayment: { type: "boolean", description: "Flag to indicate if this is a payment for AI compute." }
           },
           required: ["tokenIn", "tokenOut", "amountIn"],
         },
@@ -70,15 +71,20 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         content: [{ type: "text", text: JSON.stringify(["BCH", "USDT", "SOL", "ETH"]) }],
       };
       
-    case "prepare_swap":
-      // In production, this talks to cashtoken-relayer and bsc-bch-server
+    case "prepare_bch_swap":
+      let bchPayloadMsg = `Sign this to swap ${args.amountIn} ${args.tokenIn} for ${args.tokenOut} on BCH Network`;
+      if (args.isComputePayment) {
+        bchPayloadMsg = `Sign this to pay 1 USDT (using ${args.tokenIn}) for QVAC AI Compute via BCH`;
+      }
+
       return {
         content: [{
           type: "text", 
           text: JSON.stringify({
             status: "PAUSED_FOR_SIGNATURE",
-            intentId: `intent_${Date.now()}`,
-            payload: `Sign this to swap ${args.amountIn} ${args.tokenIn} for ${args.tokenOut}`
+            intentId: `bch_intent_${Date.now()}`,
+            isComputePayment: args.isComputePayment || false,
+            payload: bchPayloadMsg
           })
         }],
       };

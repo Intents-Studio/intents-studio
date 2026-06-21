@@ -1,4 +1,5 @@
-import { getAptosWallets, AptosWallet, NetworkInfo } from '@aptos-labs/wallet-standard';
+import { getAptosWallets } from '@aptos-labs/wallet-standard';
+import type { AptosWallet, NetworkInfo } from '@aptos-labs/wallet-standard';
 import { DEFAULT_NETWORK } from './networks';
 
 let _wallet: AptosWallet | undefined;
@@ -18,36 +19,9 @@ export const waitForWallet = async (maxRetries = 10, delayMs = 200): Promise<Apt
 export const getWallet = (): AptosWallet | undefined => {
     if (_wallet) return _wallet;
 
-    // Try to get Nightly wallet from window.nightly.aptos
-    const nightlyAptos = (window as any).nightly?.aptos;
-    if (nightlyAptos) {
-        // Nightly injects a standardWallet property
-        if (nightlyAptos.standardWallet) {
-            _wallet = nightlyAptos.standardWallet as AptosWallet;
-            return _wallet;
-        }
-        // Alternatively, try to use it directly if it has the AptosWallet interface
-        if (nightlyAptos.features && nightlyAptos.features['aptos:connect']) {
-            _wallet = nightlyAptos as AptosWallet;
-            return _wallet;
-        }
-    }
-
-    // Fallback: Use wallet-standard to detect all Aptos wallets
     try {
         const { aptosWallets } = getAptosWallets();
 
-        // Find Nightly wallet
-        const nightlyWallet = aptosWallets.find(w =>
-            w.name.toLowerCase().includes('nightly')
-        );
-
-        if (nightlyWallet) {
-            _wallet = nightlyWallet;
-            return _wallet;
-        }
-
-        // Return first available wallet if Nightly not found
         if (aptosWallets.length > 0) {
             _wallet = aptosWallets[0];
             return _wallet;

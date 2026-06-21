@@ -1,4 +1,5 @@
-import { createContext, useContext, useState, useCallback, useEffect, useRef, ReactNode } from 'react';
+import { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
+import type { ReactNode } from 'react';
 import { notifyToast as toast } from '@/lib/notify-toast';
 import { useBCHWallet } from './BCHWalletProvider';
 import { useActiveWallet } from '@/hooks/useActiveWallet';
@@ -7,12 +8,11 @@ import { useExternalBCHWallet } from '@/context/ExternalBCHWalletProvider';
 import { useWDK } from '@/context/WDKProvider';
 import { useConnection } from '@solana/wallet-adapter-react';
 import { Keypair, PublicKey, SystemProgram, Transaction } from '@solana/web3.js';
-import { BCHSwapParams, BCHSwapType, BCHOrder } from '@/types';
+import type { BCHSwapParams, BCHSwapType, BCHOrder } from '@/types';
 import { BCH_SOLANA_RELAYER_URL, CASHTOKEN_RELAYER_URL, CASHTOKEN_RELAYER_MAINNET_URL, SOL_BCH_ZK_SERVER_URL, SOL_BCH_ZK_SERVER_MAINNET_URL } from '@/lib/config';
 import axios from 'axios';
 import * as anchor from '@coral-xyz/anchor';
-import { getAssociatedTokenAddress, createAssociatedTokenAccountInstruction, getAccount } from '@solana/spl-token';
-import idl from '@/lib/intent_swap_idl.json';
+import { getAssociatedTokenAddress, createAssociatedTokenAccountInstruction } from '@solana/spl-token';
 import {
     getStarkCovenantAddress,
     createEVMToBCHIntent,
@@ -23,7 +23,7 @@ import {
     getRefundBCH,
     postRefundBCH,
 } from '@/lib/bscBchApi';
-import { createStarkEscrow, getEvmConfig } from '@/lib/intentHTLC';
+import { createStarkEscrow } from '@/lib/intentHTLC';
 import {
     isEvmChain,
     getEVMChainConfig,
@@ -87,7 +87,6 @@ export const BCHSwapContext = createContext<BCHSwapContextType | undefined>(unde
 export function BCHSwapProvider({ children }: { children: ReactNode }) {
     const bchWallet = useBCHWallet();
     const { activeWalletId, isMainActive, activeExtWallet } = useActiveWallet();
-    const activeSigner = useActiveSigner();
     const extBCHCtx = useExternalBCHWallet();
     const wdk = useWDK();
     const { connection: solanaConnection } = useConnection();
@@ -273,7 +272,6 @@ export function BCHSwapProvider({ children }: { children: ReactNode }) {
             const { TransactionBuilder, ElectrumNetworkProvider, SignatureTemplate } = await getCashScript();
             const provider = new ElectrumNetworkProvider(isMainnet ? 'mainnet' : 'chipnet');
             const allUtxos = await provider.getUtxos(currentBchWallet.address!);
-            const sigTemplate = new SignatureTemplate(wif);
             // Dynamic fee: 2 sat/byte. P2PKH input ~148 bytes, output ~34 bytes, overhead 10 bytes.
             // Avoids "min relay fee not met" when wallet has many small UTXOs.
             const estimateFee = (numIn: number, numOut: number) =>
