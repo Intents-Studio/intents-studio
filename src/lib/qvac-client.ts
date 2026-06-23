@@ -1,6 +1,15 @@
 // qvac-client.ts
 // Communicates with the Electron Main process which securely runs the QVAC engine
 
+// Static model registry is bundled in the SDK — no RPC/network needed
+import type { RegistryItem } from '@qvac/sdk/models';
+
+declare global {
+  interface Window {
+    electron: any;
+  }
+}
+
 export interface ToolCall {
   toolName: string;
   args: any;
@@ -37,9 +46,26 @@ export const getSystemSpecs = async (): Promise<SystemSpecs | null> => {
 
 export const loadQvacModel = async (modelSrc: string, mode: 'local' | 'p2p' = 'local') => {
   if (window.electron && window.electron.ipcRenderer) {
-    return await window.electron.ipcRenderer.invoke('load-model', { modelSrc, mode });
+    const res = await window.electron.ipcRenderer.invoke('load-model', { modelSrc, mode });
+    if (!res.success) throw new Error(res.error || 'Failed to load model');
+    activeModelId = res.modelId;
+    activeMode = res.mode;
+    return res;
   }
-  return { success: true, modelId: `mock-${mode}-${modelSrc}`, mode };
+  
+  // BROWSER FALLBACK: Call Local Node Server instead of mock
+  console.log('[Browser] Calling local API proxy to load model...');
+  const res = await fetch('http://localhost:4000/api/load-model', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ modelId: modelSrc, modelType: 'llm', modelConfig: {} })
+  });
+  const data = await res.json();
+  if (!data.success) throw new Error(data.error || 'Failed to load model via API');
+  
+  activeModelId = data.modelId;
+  activeMode = mode;
+  return data;
 };
 
 export const unloadQvacModel = async () => {
@@ -53,34 +79,87 @@ export const getActiveModel = async () => {
   if (window.electron && window.electron.ipcRenderer) {
     return await window.electron.ipcRenderer.invoke('get-active-model');
   }
-  return { modelId: null, mode: 'local', providerKey: null };
+  return { modelId: activeModelId, mode: activeMode, providerKey: null };
 };
 
-// ── P2P Peer Registry ─────────────────────────────────────────────────────────
-export interface Peer {
-  publicKey: string;
-  alias: string;
-  status: 'online' | 'offline' | 'checking';
-  lastSeen: number;
+// ── Registry ──────────────────────────────────────────────────────────────────
+// The QVAC SDK ships a STATIC, pre-built model list in the package — zero RPC required.
+// `RegistryItem` is the canonical type from the SDK.
+export type ModelRegistryEntry = RegistryItem;
+
+let _cachedModels: ModelRegistryEntry[] | null = null;
+
+const _loadStaticModels = async (): Promise<ModelRegistryEntry[]> => {
+  if (_cachedModels) return _cachedModels;
+  // Lazy dynamic import — keeps it out of the initial bundle
+  const mod = await import('@qvac/sdk/models');
+  _cachedModels = (mod.models as unknown as ModelRegistryEntry[]);
+  return _cachedModels;
+};
+
+export const getModelRegistryList = async (): Promise<ModelRegistryEntry[]> => {
+  // In Electron, try IPC first (Electron main has direct access to the static list too)
+  if (window.electron && window.electron.ipcRenderer) {
+    try {
+      const res = await window.electron.ipcRenderer.invoke('model-registry-list');
+      if (res?.success && Array.isArray(res.models) && res.models.length > 0) {
+        return res.models as ModelRegistryEntry[];
+      }
+    } catch (e) {
+      console.warn('[qvac-client] IPC registry failed, falling back to bundled registry:', e);
+    }
+  }
+  // Always works — static bundle ships with the SDK
+  return _loadStaticModels();
+};
+
+// ── Marketplace & P2P Registry ────────────────────────────────────────────────
+export interface MarketplaceListing {
+  providerPublicKey: string;
+  name: string;
+  description: string;
+  pricePerRequest: number;
+  expectedToken: string;
+  paymentWalletAddress: string;
+  supportedModels: string[];
+  specs: { cpu: string; ram: number; arch: string };
+  firewall?: { mode: 'allow' | 'deny'; publicKeys: string[] };
+  status: 'online' | 'offline' | 'unknown';
+  rating?: number;
+  addedAt: number;
 }
 
-export const p2pGetPeers = async (): Promise<Peer[]> => {
+export const getMarketplaceListings = async (): Promise<MarketplaceListing[]> => {
   if (window.electron && window.electron.ipcRenderer) {
-    return await window.electron.ipcRenderer.invoke('p2p-get-peers');
+    return await window.electron.ipcRenderer.invoke('marketplace-get-listings');
   }
   return [];
 };
 
-export const p2pAddPeer = async (publicKey: string, alias: string) => {
+export const addMarketplaceListing = async (listing: MarketplaceListing) => {
   if (window.electron && window.electron.ipcRenderer) {
-    return await window.electron.ipcRenderer.invoke('p2p-add-peer', { publicKey, alias });
+    return await window.electron.ipcRenderer.invoke('marketplace-add-listing', listing);
   }
-  return { success: true, peer: { publicKey, alias, status: 'checking', lastSeen: 0 } };
+  return { success: true, listing };
 };
 
-export const p2pRemovePeer = async (publicKey: string) => {
+export const removeMarketplaceListing = async (publicKey: string) => {
   if (window.electron && window.electron.ipcRenderer) {
-    return await window.electron.ipcRenderer.invoke('p2p-remove-peer', { publicKey });
+    return await window.electron.ipcRenderer.invoke('marketplace-remove-listing', { publicKey });
+  }
+  return { success: true };
+};
+
+export const getMyListing = async (): Promise<MarketplaceListing | null> => {
+  if (window.electron && window.electron.ipcRenderer) {
+    return await window.electron.ipcRenderer.invoke('marketplace-get-my-listing');
+  }
+  return null;
+};
+
+export const saveMyListing = async (listing: Partial<MarketplaceListing>) => {
+  if (window.electron && window.electron.ipcRenderer) {
+    return await window.electron.ipcRenderer.invoke('marketplace-save-my-listing', listing);
   }
   return { success: true };
 };
@@ -89,17 +168,42 @@ export const p2pPingPeer = async (publicKey: string) => {
   if (window.electron && window.electron.ipcRenderer) {
     return await window.electron.ipcRenderer.invoke('p2p-ping-peer', { publicKey });
   }
-  // Mock: random result
   await new Promise(r => setTimeout(r, 1500));
   const online = Math.random() > 0.3;
-  return { online, peer: { publicKey, alias: `Peer-${publicKey.slice(0, 8)}`, status: online ? 'online' : 'offline', lastSeen: online ? Date.now() : 0 } };
+  return { online, listing: { providerPublicKey: publicKey, status: online ? 'online' : 'offline' } };
 };
 
-export const p2pConnectProvider = async (publicKey: string, modelSrc: string) => {
+// Consumer path: loadModel({ delegate: { providerPublicKey, timeout, fallbackToLocal } })
+// Per QVAC docs — cold DHT first connect can take 15-45s
+export const p2pConnectProvider = async (providerPublicKey: string, modelSrc: string) => {
   if (window.electron && window.electron.ipcRenderer) {
-    return await window.electron.ipcRenderer.invoke('p2p-connect-provider', { publicKey, modelSrc });
+    return await window.electron.ipcRenderer.invoke('p2p-connect-provider', { providerPublicKey, modelSrc });
   }
   await new Promise(r => setTimeout(r, 2000));
+  return { success: true, modelId: `mock-p2p-${providerPublicKey.slice(0, 8)}`, providerKey: providerPublicKey };
+};
+
+// Provider path: startQVACProvider({ firewall? }) → { publicKey }
+// Bind DHT server; consumers connect via the returned publicKey
+export const p2pStartProvider = async (opts: { seed?: string; allowedConsumerPublicKey?: string } = {}) => {
+  if (window.electron && window.electron.ipcRenderer) {
+    return await window.electron.ipcRenderer.invoke('p2p-start-provider', opts);
+  }
+  return { success: false, error: 'Not in Electron' };
+};
+
+export const p2pStopProvider = async () => {
+  if (window.electron && window.electron.ipcRenderer) {
+    return await window.electron.ipcRenderer.invoke('p2p-stop-provider');
+  }
+  return { success: false, error: 'Not in Electron' };
+};
+
+export const p2pSubmitPaymentProof = async (publicKey: string, txHash: string, modelSrc: string) => {
+  if (window.electron && window.electron.ipcRenderer) {
+    return await window.electron.ipcRenderer.invoke('p2p-submit-payment-proof', { publicKey, txHash, modelSrc });
+  }
+  await new Promise(r => setTimeout(r, 1500));
   return { success: true, modelId: `mock-p2p-${publicKey.slice(0, 8)}`, providerKey: publicKey };
 };
 
@@ -111,7 +215,18 @@ export const p2pTestInference = async () => {
   return { success: true, response: '[MOCK P2P] Hello from remote peer!', latencyMs: 2500 };
 };
 
-// ── Local Download with Progress ──────────────────────────────────────────────
+// ── Local Download with Progress + Pause/Resume/Cancel ────────────────────────
+// Per QVAC docs: downloadAsset() returns a decorated promise with .requestId
+// available SYNCHRONOUSLY. The backend sends 'download-registered' immediately
+// with the requestId so the UI can wire pause/cancel buttons before the first
+// progress event arrives.
+//
+// Lifecycle:
+//   download-model    → start/resume (SDK auto-detects partial file = resume)
+//   pause-download    → cancel({ requestId }) — preserves partial file
+//   cancel-download   → cancel({ requestId, clearCache:true }) — deletes partial file
+//   cancel-inference  → cancel({ requestId }) on the active completion run
+
 export const downloadModel = async (modelSrc: string, totalBytes: number) => {
   if (window.electron && window.electron.ipcRenderer) {
     return await window.electron.ipcRenderer.invoke('download-model', { modelSrc, totalBytes });
@@ -119,8 +234,36 @@ export const downloadModel = async (modelSrc: string, totalBytes: number) => {
   return { success: true, modelSrc };
 };
 
+export const pauseDownload = async (modelSrc: string, requestId?: string) => {
+  if (window.electron && window.electron.ipcRenderer) {
+    return await window.electron.ipcRenderer.invoke('pause-download', { modelSrc, requestId });
+  }
+  return { success: false, error: 'Not in Electron' };
+};
+
+export const cancelDownload = async (modelSrc: string, requestId?: string) => {
+  if (window.electron && window.electron.ipcRenderer) {
+    return await window.electron.ipcRenderer.invoke('cancel-download', { modelSrc, requestId });
+  }
+  return { success: false, error: 'Not in Electron' };
+};
+
+export const getActiveDownloads = async () => {
+  if (window.electron && window.electron.ipcRenderer) {
+    return await window.electron.ipcRenderer.invoke('get-active-downloads');
+  }
+  return [];
+};
+
+export const cancelInference = async (requestId?: string) => {
+  if (window.electron && window.electron.ipcRenderer) {
+    return await window.electron.ipcRenderer.invoke('cancel-inference', { requestId });
+  }
+  return { success: false, error: 'Not in Electron' };
+};
+
 export const onModelDownloadProgress = (
-  callback: (progress: { modelSrc: string; percentage: number; downloaded: number; total: number }) => void
+  callback: (progress: { modelSrc: string; percentage: number; downloaded: number; total: number; requestId?: string }) => void
 ) => {
   if (window.electron && window.electron.ipcRenderer) {
     window.electron.ipcRenderer.on('model-download-progress', (_event: any, data: any) => callback(data));
@@ -129,36 +272,104 @@ export const onModelDownloadProgress = (
   return () => {};
 };
 
-
-export const qvacChat = async (message: string, modelType: 'local' | 'qvac'): Promise<QvacResponse> => {
+// Fires immediately when a download starts — gives the requestId BEFORE the first progress event
+export const onDownloadRegistered = (
+  callback: (data: { modelSrc: string; requestId: string }) => void
+) => {
   if (window.electron && window.electron.ipcRenderer) {
-    // We are in the Electron environment
-    return await window.electron.ipcRenderer.invoke('qvac-chat', { message, modelType });
-  } else {
-    // Development fallback (when running purely in browser without Electron)
-    return mockQvacEngine(message, modelType);
+    window.electron.ipcRenderer.on('download-registered', (_event: any, data: any) => callback(data));
+    return () => window.electron.ipcRenderer.removeAllListeners('download-registered');
   }
+  return () => {};
 };
 
-const mockQvacEngine = async (message: string, modelType: 'local' | 'qvac'): Promise<QvacResponse> => {
-  return new Promise((resolve) => {
-    setTimeout(() => {
-      const lowerMsg = message.toLowerCase();
-      if (lowerMsg.includes('swap')) {
-        resolve({
-          thought: `Analyzing user intent...\nMatched intent: swap.\nRouting through MCP server.`,
-          text: `[MOCK ${modelType.toUpperCase()} MODEL] I will prepare the swap for you via the Intent MCP Server.`,
-          toolCall: {
-            toolName: 'prepare_swap',
-            args: { tokenIn: 'USDT', tokenOut: 'BCH', amountIn: 50 }
-          }
-        });
-      } else {
-        resolve({
-          thought: `General message received. No specific tools required.`,
-          text: `[MOCK ${modelType.toUpperCase()} MODEL] I received your message. I am a fully localized AI agent powered by QVAC.`
-        });
-      }
-    }, 1500);
+// Fires when inference starts — gives requestId for the stop button
+export const onInferenceStarted = (
+  callback: (data: { requestId: string }) => void
+) => {
+  if (window.electron && window.electron.ipcRenderer) {
+    window.electron.ipcRenderer.on('inference-started', (_event: any, data: any) => callback(data));
+    return () => window.electron.ipcRenderer.removeAllListeners('inference-started');
+  }
+  return () => {};
+};
+
+
+
+export const qvacChat = async (message: string, modality: 'text' | 'image' | 'translation' | 'voice' | 'embedding' = 'text'): Promise<{ thought: string; text: string; toolCall?: any }> => {
+  if (window.electron && window.electron.ipcRenderer) {
+    const res = await window.electron.ipcRenderer.invoke('qvac-chat', { message, modality });
+    return res;
+  }
+  
+  // BROWSER FALLBACK: Call Local Node Server instead of mock
+  console.log('[Browser] Calling local API proxy for chat...');
+  const res = await fetch('http://localhost:4000/api/completion', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ modelId: activeModelId, messages: [{ role: 'user', content: message }] })
   });
+  const data = await res.json();
+  if (!data.success) throw new Error(data.error || 'Failed to generate response via API');
+  return {
+    thought: data.thought || 'Inference successful',
+    text: data.content
+  };
+};
+
+// ── Dynamic Modality & Hardware Routing ─────────────────────────────────────
+export type Modality = 'text' | 'image' | 'translation' | 'voice' | 'embedding';
+
+export const parseIntentModality = (message: string): Modality => {
+  const lowerMsg = message.toLowerCase();
+  if (lowerMsg.includes('generate image') || lowerMsg.includes('draw') || lowerMsg.includes('picture of')) {
+    return 'image';
+  }
+  if (lowerMsg.includes('translate')) {
+    return 'translation';
+  }
+  if (lowerMsg.includes('voice') || lowerMsg.includes('speak') || lowerMsg.includes('tts')) {
+    return 'voice';
+  }
+  return 'text';
+};
+
+export const autoSelectModel = async (
+  message: string, 
+  systemSpecs: SystemSpecs | null, 
+  registry: ModelRegistryEntry[]
+): Promise<{ mode: 'local' | 'p2p', modality: Modality, requiredRamGB: number, model: ModelRegistryEntry | null }> => {
+  const modality = parseIntentModality(message);
+  
+  // Filter registry based on modality
+  let candidateModels = registry;
+  if (modality === 'image') {
+    candidateModels = registry.filter(m => m.addon === 'diffusion');
+  } else if (modality === 'translation') {
+    candidateModels = registry.filter(m => m.addon === 'llm' && m.name.toLowerCase().includes('qwen')); // Qwen is good for multi-lingual
+  } else if (modality === 'voice') {
+    candidateModels = registry.filter(m => m.addon === 'tts');
+  } else {
+    candidateModels = registry.filter(m => m.addon === 'llm');
+  }
+
+  // Sort by size (largest first for "advanced")
+  candidateModels.sort((a, b) => b.expectedSize - a.expectedSize);
+  
+  const selectedModel = candidateModels.length > 0 ? candidateModels[0] : null;
+  if (!selectedModel) {
+    return { mode: 'p2p', modality, requiredRamGB: 0, model: null }; // Fallback
+  }
+
+  // Hardware check
+  // Rule: Required RAM = model.expectedSize * 1.5
+  const requiredRamGB = (selectedModel.expectedSize * 1.5) / 1e9;
+  const freeRamGB = systemSpecs ? parseFloat(systemSpecs.freeMemoryGB) : 4; // default to 4 if unknown
+
+  if (freeRamGB >= requiredRamGB) {
+    return { mode: 'local', modality, requiredRamGB, model: selectedModel };
+  } else {
+    // Hardware too weak for this advanced model, fallback to P2P premium
+    return { mode: 'p2p', modality, requiredRamGB, model: selectedModel };
+  }
 };

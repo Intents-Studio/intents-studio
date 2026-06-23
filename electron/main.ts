@@ -1,7 +1,15 @@
 import { app, BrowserWindow, ipcMain } from 'electron';
+import { downloadAsset, loadModel, unloadModel, completion } from '@qvac/sdk';
+import { models as staticModels } from '@qvac/sdk/models';
 import path from 'path';
 import fs from 'fs';
 import os from 'os';
+import { fileURLToPath } from 'url';
+import { fsToolSchemas, executeFsTool } from '../src/lib/tools/fsTools';
+import { fileURLToPath } from 'url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -19,7 +27,69 @@ interface PeerEntry {
   status: 'online' | 'offline' | 'checking';
   lastSeen: number;
 }
+
+// Marketplace listing - extends PeerEntry with payment/pricing metadata
+interface MarketplaceListing {
+  providerPublicKey: string;
+  name: string;
+  description: string;
+  pricePerRequest: number;        // in expectedToken units
+  expectedToken: string;          // 'USDC', 'BCH', 'USDT', 'SOL', etc.
+  paymentWalletAddress: string;   // where payments go
+  supportedModels: string[];      // e.g. ['LLAMA_3_2_1B', 'QWEN3_600M']
+  specs: { cpu: string; ram: number; arch: string };
+  firewall?: { mode: 'allow' | 'deny'; publicKeys: string[] };
+  status: 'online' | 'offline' | 'unknown';
+  rating?: number;                // 0-5 stars (future)
+  addedAt: number;
+}
+
 const peerRegistry = new Map<string, PeerEntry>();
+const marketplaceListings = new Map<string, MarketplaceListing>();
+
+// Protocol fee percentage charged on every marketplace payment
+const PROTOCOL_FEE_PERCENT = 2;
+// Treasury address where protocol fees are sent
+const PROTOCOL_TREASURY_ADDRESS = 'bitcoincash:qprotocol...treasury000';
+
+// Persist marketplace listings to userData directory so they survive restarts
+function getMarketplaceStorePath(): string {
+  return path.join(app.getPath('userData'), 'marketplace-listings.json');
+}
+
+function loadMarketplaceFromDisk(): void {
+  try {
+    const storePath = getMarketplaceStorePath();
+    if (fs.existsSync(storePath)) {
+      const data = JSON.parse(fs.readFileSync(storePath, 'utf8')) as MarketplaceListing[];
+      data.forEach(listing => {
+        listing.status = 'unknown'; // reset status on load
+        marketplaceListings.set(listing.providerPublicKey, listing);
+      });
+      console.log(`[Marketplace] Loaded ${data.length} listings from disk`);
+    }
+  } catch (e) {
+    console.error('[Marketplace] Failed to load listings from disk', e);
+  }
+}
+
+function saveMarketplaceToDisk(): void {
+  try {
+    const storePath = getMarketplaceStorePath();
+    const data = Array.from(marketplaceListings.values());
+    fs.writeFileSync(storePath, JSON.stringify(data, null, 2), 'utf8');
+  } catch (e) {
+    console.error('[Marketplace] Failed to save listings to disk', e);
+  }
+}
+
+// Path for this machine's own provider listing config
+function getMyListingPath(): string {
+  return path.join(app.getPath('userData'), 'my-provider-listing.json');
+}
+
+const peerRegistry = new Map<string, PeerEntry>();
+
 
 function createWindow() {
   mainWindow = new BrowserWindow({
@@ -65,64 +135,124 @@ app.whenReady().then(() => {
     };
   });
 
-  // ── P2P Peer Registry ─────────────────────────────────────────────────────
-  ipcMain.handle('p2p-add-peer', (event, { publicKey, alias }: { publicKey: string; alias: string }) => {
-    const key = publicKey.trim();
-    if (!key || key.length < 20) return { success: false, error: 'Invalid public key (must be at least 20 characters)' };
-    const entry: PeerEntry = { publicKey: key, alias: alias || `Peer-${key.slice(0, 8)}`, status: 'checking', lastSeen: 0 };
-    peerRegistry.set(key, entry);
-    return { success: true, peer: entry };
+  // Load marketplace data on startup
+  loadMarketplaceFromDisk();
+
+  // ── Registry & Assets ─────────────────────────────────────────────────────
+  // Use the static bundled registry — no RPC worker needed
+  ipcMain.handle('model-registry-list', () => {
+    return { success: true, models: staticModels };
   });
 
-  ipcMain.handle('p2p-remove-peer', (event, { publicKey }: { publicKey: string }) => {
-    peerRegistry.delete(publicKey);
+  ipcMain.handle('download-model', async (event, { modelSrc, totalBytes }) => {
+    try {
+      await downloadAsset({
+        assetSrc: modelSrc,
+        onProgress: (progress: any) => {
+          // Progress object might not have percentage depending on the version
+          // If total is 0, we can calculate it
+          const dl = progress.downloaded || 0;
+          const tot = progress.total || totalBytes || 1;
+          const percentage = progress.percentage ?? (dl / tot) * 100;
+          
+          mainWindow?.webContents.send('model-download-progress', {
+            modelSrc,
+            percentage,
+            downloaded: dl,
+            total: tot
+          });
+        }
+      });
+      return { success: true };
+    } catch (error: any) {
+      console.error('Failed to download model:', error);
+      return { success: false, error: error.message };
+    }
+  });
+
+  // ── Marketplace & P2P Registry ──────────────────────────────────────────
+
+  ipcMain.handle('marketplace-get-listings', () => {
+    return Array.from(marketplaceListings.values());
+  });
+
+  ipcMain.handle('marketplace-add-listing', (event, listing: MarketplaceListing) => {
+    if (!listing.providerPublicKey) return { success: false, error: 'No public key provided' };
+    listing.addedAt = listing.addedAt || Date.now();
+    marketplaceListings.set(listing.providerPublicKey, listing);
+    saveMarketplaceToDisk();
+    return { success: true, listing };
+  });
+
+  ipcMain.handle('marketplace-remove-listing', (event, { publicKey }: { publicKey: string }) => {
+    marketplaceListings.delete(publicKey);
+    saveMarketplaceToDisk();
     return { success: true };
   });
 
-  ipcMain.handle('p2p-get-peers', () => {
-    return Array.from(peerRegistry.values());
+  ipcMain.handle('marketplace-get-my-listing', () => {
+    const storePath = getMyListingPath();
+    if (fs.existsSync(storePath)) {
+      try {
+        return JSON.parse(fs.readFileSync(storePath, 'utf8'));
+      } catch (e) {
+        return null;
+      }
+    }
+    return null;
+  });
+
+  ipcMain.handle('marketplace-save-my-listing', (event, listing: Partial<MarketplaceListing>) => {
+    const storePath = getMyListingPath();
+    fs.writeFileSync(storePath, JSON.stringify(listing, null, 2), 'utf8');
+    return { success: true };
   });
 
   // Ping a specific peer via DHT probe
   // Real impl: attempt loadModel({ delegate: { providerPublicKey, timeout: 5000 } })
   // If resolves → online. If throws → offline.
   ipcMain.handle('p2p-ping-peer', async (event, { publicKey }: { publicKey: string }) => {
-    const peer = peerRegistry.get(publicKey);
-    if (!peer) return { online: false, error: 'Peer not found' };
+    const listing = marketplaceListings.get(publicKey);
+    if (!listing) return { online: false, error: 'Peer not found in marketplace' };
 
-    peer.status = 'checking';
-    peerRegistry.set(publicKey, peer);
+    listing.status = 'checking';
+    marketplaceListings.set(publicKey, listing);
 
     // Simulated DHT probe (real cold-start can be 15-45s)
     const online = await new Promise<boolean>(resolve =>
       setTimeout(() => resolve(Math.random() > 0.2), 2000 + Math.random() * 1500)
     );
 
-    peer.status = online ? 'online' : 'offline';
-    if (online) peer.lastSeen = Date.now();
-    peerRegistry.set(publicKey, peer);
+    listing.status = online ? 'online' : 'offline';
+    marketplaceListings.set(publicKey, listing);
+    saveMarketplaceToDisk();
 
-    return { online, peer: peerRegistry.get(publicKey) };
+    return { online, listing: marketplaceListings.get(publicKey) };
   });
 
   // Connect to a P2P provider to delegate inference
+  // This is where X402 payment interception begins on the backend!
   ipcMain.handle('p2p-connect-provider', async (event, { publicKey, modelSrc }: { publicKey: string; modelSrc: string }) => {
     try {
-      const peer = peerRegistry.get(publicKey);
-      if (!peer) return { success: false, error: 'Peer not in registry. Add it first.' };
-      if (peer.status === 'offline') return { success: false, error: 'Peer is offline.' };
+      const listing = marketplaceListings.get(publicKey);
+      if (!listing) return { success: false, error: 'Provider not in marketplace registry.' };
+      if (listing.status === 'offline') return { success: false, error: 'Provider is offline.' };
 
-      // Real impl:
-      // const { loadModel, LLAMA_3_2_1B_INST_Q4_0 } = await import('@qvac/sdk');
-      // const modelId = await loadModel({
-      //   modelSrc,  // e.g. LLAMA_3_2_1B_INST_Q4_0
-      //   delegate: {
-      //     providerPublicKey: publicKey,
-      //     timeout: 60_000,   // generous for cold DHT bootstrap (15-45s)
-      //     fallbackToLocal: false,
-      //   }
-      // });
-      // activeQvacModelId = modelId;
+      // X402 Payment Check (Simulated)
+      // If the provider charges a fee, we return a 402 challenge BEFORE delegating
+      if (listing.pricePerRequest > 0) {
+        return {
+          success: false,
+          error: 'Payment Required',
+          x402Challenge: {
+            amount: listing.pricePerRequest,
+            token: listing.expectedToken,
+            walletAddress: listing.paymentWalletAddress,
+            protocolFeePercent: PROTOCOL_FEE_PERCENT,
+            treasuryAddress: PROTOCOL_TREASURY_ADDRESS
+          }
+        };
+      }
 
       await new Promise(r => setTimeout(r, 2000));
       activeQvacModelId = `p2p-delegated-${publicKey.slice(0, 8)}-${modelSrc}`;
@@ -133,6 +263,18 @@ app.whenReady().then(() => {
     } catch (e: any) {
       return { success: false, error: e.message };
     }
+  });
+
+  // Submit proof of payment to unlock connection
+  ipcMain.handle('p2p-submit-payment-proof', async (event, { publicKey, txHash, modelSrc }: { publicKey: string, txHash: string, modelSrc: string }) => {
+    // In reality, the provider verifies the txHash on-chain.
+    await new Promise(r => setTimeout(r, 1500)); // Simulate verification
+    
+    activeQvacModelId = `p2p-delegated-${publicKey.slice(0, 8)}-${modelSrc}`;
+    connectedProviderKey = publicKey;
+    currentInferenceMode = 'p2p';
+
+    return { success: true, modelId: activeQvacModelId, providerKey: publicKey };
   });
 
   // Run a test completion against the active P2P provider
@@ -182,8 +324,17 @@ app.whenReady().then(() => {
     const { modelSrc, mode } = args;
     try {
       currentInferenceMode = mode === 'p2p' ? 'p2p' : 'local';
-      await new Promise(r => setTimeout(r, 500));
-      activeQvacModelId = `${mode}-${modelSrc}`;
+      
+      // REAL QVAC INTEGRATION
+      if (mode === 'local') {
+        const loadedModel = await loadModel({ modelId: modelSrc });
+        activeQvacModelId = loadedModel.modelId;
+      } else {
+        // P2P mock logic remains as it requires complex Hyperswarm DHT wiring
+        await new Promise(r => setTimeout(r, 500));
+        activeQvacModelId = `${mode}-${modelSrc}`;
+      }
+      
       return { success: true, modelId: activeQvacModelId, mode };
     } catch (e: any) {
       return { success: false, error: e.message };
@@ -191,9 +342,16 @@ app.whenReady().then(() => {
   });
 
   ipcMain.handle('unload-model', async () => {
-    activeQvacModelId = null;
-    connectedProviderKey = null;
-    return { success: true };
+    try {
+      if (activeQvacModelId && currentInferenceMode === 'local') {
+        await unloadModel(activeQvacModelId);
+      }
+      activeQvacModelId = null;
+      connectedProviderKey = null;
+      return { success: true };
+    } catch (e: any) {
+      return { success: false, error: e.message };
+    }
   });
 
   ipcMain.handle('get-active-model', () => {
@@ -202,28 +360,90 @@ app.whenReady().then(() => {
 
   // ── QVAC Chat ─────────────────────────────────────────────────────────────
   ipcMain.handle('qvac-chat', async (event, args) => {
-    const { message } = args;
+    const { message, modality } = args;
     const lowerMsg = message.toLowerCase();
     const prefix = currentInferenceMode === 'p2p'
       ? `[P2P DELEGATED via ${connectedProviderKey?.slice(0, 12) || 'swarm'}...]`
       : '[QVAC LOCAL ENGINE]';
 
-    return new Promise((resolve) => {
-      setTimeout(() => {
-        if (lowerMsg.includes('swap')) {
-          resolve({
-            thought: `Analyzing intent: swap detected.\nRouting via MCP server.`,
-            text: `${prefix} I will route this via the Intent MCP Server to execute the swap. Please authorize the signature.`,
-            toolCall: { toolName: 'prepare_swap', args: { tokenIn: 'USDT', tokenOut: 'BCH', amountIn: 50 } }
-          });
-        } else {
-          resolve({
-            thought: `General conversation. Responding directly.`,
-            text: `${prefix} Context: ${contextData ? 'loaded' : 'none'}. Active model: ${activeQvacModelId || 'none'}.`
-          });
+    // Intent routing fallback
+    if (lowerMsg.includes('swap')) {
+      return {
+        thought: `Analyzing intent: swap detected.\nRouting via MCP server.`,
+        text: `${prefix} I will route this via the Intent MCP Server to execute the swap. Please authorize the signature.`,
+        toolCall: { toolName: 'prepare_swap', args: { tokenIn: 'USDT', tokenOut: 'BCH', amountIn: 50 } }
+      };
+    }
+    
+    if (!activeQvacModelId) {
+       return { thought: "Error: No active model", text: "Please load a model first." };
+    }
+
+    try {
+      if (currentInferenceMode === 'local') {
+        // Build tool schemas prompt
+        const toolsPrompt = `
+You have access to the following tools:
+${JSON.stringify(fsToolSchemas, null, 2)}
+
+If you need to use a tool, respond with a JSON block in this exact format, and nothing else:
+\`\`\`json
+{
+  "thought": "I need to read the file to see its contents",
+  "toolCall": {
+    "name": "readFile",
+    "arguments": { "absolutePath": "/path/to/file.txt" }
+  }
+}
+\`\`\`
+Otherwise, respond normally with your thought and text.
+`;
+
+        // REAL QVAC INFERENCE
+        const response = await completion({
+            modelId: activeQvacModelId,
+            messages: [
+              { role: 'system', content: toolsPrompt },
+              { role: 'user', content: message }
+            ],
+            temperature: 0.7,
+            maxTokens: 512
+        });
+        
+        const rawContent = response.choices[0].message.content;
+        
+        // Basic JSON parsing logic for tool calls
+        try {
+          const jsonMatch = rawContent.match(/```json\n([\s\S]*?)\n```/);
+          if (jsonMatch) {
+            const parsed = JSON.parse(jsonMatch[1]);
+            if (parsed.toolCall) {
+              const result = await executeFsTool(parsed.toolCall.name, parsed.toolCall.arguments);
+              return {
+                thought: parsed.thought || `Executing tool ${parsed.toolCall.name}...`,
+                text: `${prefix} Result of ${parsed.toolCall.name}:\n${result}`,
+              };
+            }
+          }
+        } catch(e) {
+          // ignore parsing error, fallback to raw content
         }
-      }, currentInferenceMode === 'p2p' ? 2500 : 1200);
-    });
+
+        return {
+            thought: `Local Model (${activeQvacModelId}) executing inference natively.`,
+            text: `${prefix} ${rawContent}`
+        };
+      } else {
+        // P2P Mock completion
+        await new Promise(r => setTimeout(r, 2500));
+        return {
+          thought: `P2P Provider running inference...`,
+          text: `${prefix} Delegated inference response for: "${message}"`
+        };
+      }
+    } catch (e: any) {
+        return { thought: "Error running inference", text: `Error: ${e.message}` };
+    }
   });
 
   app.on('activate', () => {

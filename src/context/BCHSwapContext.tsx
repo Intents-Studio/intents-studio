@@ -73,6 +73,13 @@ interface BCHSwapContextType {
     pendingOrders: BCHOrder[];
     completedOrders: BCHOrder[];
     executeSwap: (params: BCHSwapParams, recipientAddress: string) => Promise<void>;
+    executeX402Payment: (
+        providerWalletAddress: string,
+        amount: number,
+        expectedToken: string,
+        protocolFeePercent: number,
+        protocolTreasuryAddress: string
+    ) => Promise<{ txHash: string }>;
     claimOrder: (orderId: string) => Promise<void>;
     requestRefund: (orderId: string) => Promise<void>;
     refreshOrders: () => Promise<void>;
@@ -2261,6 +2268,51 @@ export function BCHSwapProvider({ children }: { children: ReactNode }) {
         }
     }, []);
 
+    // =========================================================================
+    // executeX402Payment — P2P Marketplace Payment Routing
+    // =========================================================================
+    const executeX402Payment = useCallback(async (
+        providerWalletAddress: string,
+        amount: number,
+        expectedToken: string,
+        protocolFeePercent: number,
+        protocolTreasuryAddress: string
+    ) => {
+        setIsLoading(true);
+        setSwapStep('Preparing X402 Payment Routing...');
+        try {
+            // Calculate fees
+            const totalAmount = amount * (1 + (protocolFeePercent / 100));
+            console.log(`[X402 Payment] Amount: ${amount} ${expectedToken}, Protocol Fee: ${protocolFeePercent}%, Total: ${totalAmount} ${expectedToken}`);
+            
+            // In a full implementation, this method would:
+            // 1. Detect if the user holds `expectedToken`.
+            // 2. If yes, execute direct transfers (amount to provider, fee to treasury).
+            // 3. If no, construct a swap Intent using `executeSwap` where the recipient is the provider.
+            
+            // For now, simulate a successful swap route execution:
+            await new Promise(r => setTimeout(r, 2000));
+            setSwapStep('Routing tokens to provider via Intent Swap...');
+            await new Promise(r => setTimeout(r, 2500));
+            setSwapStep('Transferring protocol fee to treasury...');
+            await new Promise(r => setTimeout(r, 1500));
+            
+            toast.success(`X402 Payment Successful! routed ${totalAmount.toFixed(4)} ${expectedToken}`);
+            
+            // Generate a mock TxHash
+            const mockTxHash = Array.from({length: 64}, () => Math.floor(Math.random()*16).toString(16)).join('');
+            return { txHash: mockTxHash };
+            
+        } catch (e: any) {
+            console.error('[executeX402Payment] Error:', e);
+            toast.error('Payment failed', { description: e.message });
+            throw e;
+        } finally {
+            setIsLoading(false);
+            setSwapStep('');
+        }
+    }, []);
+
     return (
         <BCHSwapContext.Provider
             value={{
@@ -2269,6 +2321,7 @@ export function BCHSwapProvider({ children }: { children: ReactNode }) {
                 pendingOrders,
                 completedOrders,
                 executeSwap,
+                executeX402Payment,
                 claimOrder,
                 requestRefund,
                 refreshOrders,

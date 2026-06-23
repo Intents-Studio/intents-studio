@@ -8,3 +8,8 @@ window.addEventListener('DOMContentLoaded', () => {
     replaceText(`${dependency}-version`, process.versions[dependency] as string)
   }
 })
+
+// Expose electron to the window object for qvac-client.ts
+if (typeof require !== 'undefined') {
+  window.electron = require('electron');
+}

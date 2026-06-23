@@ -7,6 +7,7 @@ import { ProfileDashboard } from './features/profile/ProfileDashboard';
 
 import { ModelsDashboard } from './features/models/ModelsDashboard';
 import { SettingsDashboard } from './features/settings/SettingsDashboard';
+import { MarketplaceDashboard } from './features/marketplace/MarketplaceDashboard';
 
 // Feature placeholders
 const History = () => <div className="p-8 text-white"><h1 className="text-3xl font-bold">History</h1><p>Past intents and transactions.</p></div>;
@@ -22,6 +23,7 @@ const App: React.FC = () => {
             <Route path="/trade" element={<ChatFeed />} />
             <Route path="/solvers" element={<SolversDashboard />} />
             <Route path="/models" element={<ModelsDashboard />} />
+            <Route path="/marketplace" element={<MarketplaceDashboard />} />
             <Route path="/history" element={<History />} />
             <Route path="/profile" element={<ProfileDashboard />} />
             <Route path="/settings" element={<SettingsDashboard />} />

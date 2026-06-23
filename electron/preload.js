@@ -8,4 +8,7 @@ window.addEventListener('DOMContentLoaded', () => {
         replaceText(`${dependency}-version`, process.versions[dependency]);
     }
 });
+if (typeof require !== 'undefined') {
+    window.electron = require('electron');
+}
 export {};

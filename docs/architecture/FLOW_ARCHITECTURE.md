@@ -51,3 +51,14 @@ When a user delegates inference to the **QVAC Shared Network** (instead of runni
 - The user is prompted to sign a transaction to pay exactly `1 USDT`.
 - **Auto-Routing**: The user does not need to hold USDT. The architecture triggers an implicit Intent Swap (e.g., SOL -> USDT) via the MCP Server, and uses the resulting USDT to pre-pay the peer network.
 - The AI inference is strictly gated; the prompt is only processed *after* the WDK wallet confirms the compute payment.
+
+## Phase 2: `.intent` Workspace Configuration
+To make the agent context-aware across local developer workflows, we will implement a `.intent` workspace module.
+- **`src/lib/intent-module.ts`**: The core execution engine that reads `.intent` config files in the user's workspace to securely load API keys, preferred networks, and wallet standard mappings.
+- **Local Routing**: It provides a unified path for `cli.ts`, `server.ts`, and the local Electron UI to securely format and sign tool execution payloads based on local config rather than hardcoded rules.
+
+## Phase 3: Decentralized P2P Registry (Marketplace Layer)
+Because QVAC's underlying Hyperswarm DHT requires direct connection by public key (and lacks topic discovery), the Intents Protocol implements a separate Registry Layer to power the P2P marketplace.
+- **Provider Bootstrapping**: When a user selects a model and clicks "Start Provider", the QVAC SDK spins up a local node and returns a 64-character public key.
+- **Registration**: The agent signs a message and publishes `[PublicKey, ModelID, Price]` to the Intents Protocol Smart Contract Registry.
+- **Consumer Discovery**: The consumer's "Models" UI queries the smart contract to fetch active providers. When "Connect" is clicked, it securely executes `loadModel({ delegate: { providerPublicKey: <registry_key> } })`.

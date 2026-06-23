@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { NavLink } from 'react-router-dom';
-import { MessageSquare, Settings, LayoutDashboard, Shuffle, Wallet, User, Brain } from 'lucide-react';
+import { MessageSquare, Settings, LayoutDashboard, Shuffle, Wallet, User, Brain, Store } from 'lucide-react';
 import { useWDK } from '../context/WDKProvider';
 import { WalletModals } from './wallet/WalletModals';
 
@@ -42,6 +42,12 @@ const Sidebar: React.FC = () => {
             <NavLink to="/history" className={({ isActive }) => `flex items-center gap-3 px-4 py-3 rounded-lg transition-colors ${isActive ? 'bg-gray-800 text-orange-500' : 'hover:bg-gray-800'}`}>
               <MessageSquare size={20} />
               <span>History</span>
+            </NavLink>
+          </li>
+          <li>
+            <NavLink to="/marketplace" className={({ isActive }) => `flex items-center gap-3 px-4 py-3 rounded-lg transition-colors ${isActive ? 'bg-gray-800 text-cyan-400' : 'hover:bg-gray-800'}`}>
+              <Store size={20} />
+              <span>Marketplace</span>
             </NavLink>
           </li>
         </ul>

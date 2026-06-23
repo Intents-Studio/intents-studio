@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
-import { qvacChat } from '../../lib/qvac-client';
+import React, { useState, useEffect } from 'react';
+import { qvacChat, getSystemSpecs, getModelRegistryList, autoSelectModel } from '../../lib/qvac-client';
+import type { SystemSpecs, ModelRegistryEntry, Modality } from '../../lib/qvac-client';
 import { useBCHSwap } from '@/context/BCHSwapContext';
 import { useWDK } from '@/context/WDKProvider';
 
@@ -25,7 +26,15 @@ export const ChatFeed: React.FC = () => {
   ]);
   const [input, setInput] = useState('');
 
-  const [modelType, setModelType] = useState<'local' | 'qvac'>('local');
+  // Routing State
+  const [routingPolicy, setRoutingPolicy] = useState<'auto' | 'local' | 'p2p'>('auto');
+  const [systemSpecs, setSystemSpecs] = useState<SystemSpecs | null>(null);
+  const [registry, setRegistry] = useState<ModelRegistryEntry[]>([]);
+
+  useEffect(() => {
+    getSystemSpecs().then(setSystemSpecs);
+    getModelRegistryList().then(setRegistry);
+  }, []);
 
   const { executeSwap, detectSwapType } = useBCHSwap();
   const { bchAddress } = useWDK();
@@ -91,13 +100,35 @@ export const ChatFeed: React.FC = () => {
     setMessages(prev => [...prev, newUserMsg]);
     setInput('');
 
-    if (modelType === 'qvac') {
+    // --- Dynamic Routing Phase ---
+    let selectedMode: 'local' | 'p2p' = 'local';
+    let modality: Modality = 'text';
+    
+    if (routingPolicy === 'auto') {
+      const routingDecision = await autoSelectModel(input, systemSpecs, registry);
+      selectedMode = routingDecision.mode;
+      modality = routingDecision.modality;
+      
+      const routeMsgId = (Date.now() + 1).toString();
+      setMessages(prev => [...prev, {
+        id: routeMsgId,
+        sender: 'agent',
+        text: `[SYSTEM] Analyzed intent for ${modality}. Requires ~${routingDecision.requiredRamGB.toFixed(1)}GB RAM. Device has ${systemSpecs ? parseFloat(systemSpecs.freeMemoryGB).toFixed(1) : '?'}GB free. Auto-routing to: ${selectedMode.toUpperCase()} inference.`,
+        thought: `Hardware Check Complete. ${selectedMode === 'p2p' ? 'Insufficient local resources for advanced model. Falling back to P2P marketplace.' : 'Local resources sufficient. Running directly on hardware.'}`
+      }]);
+    } else {
+      selectedMode = routingPolicy;
+      // Basic modality parse still useful even if mode is forced
+      modality = input.toLowerCase().includes('image') ? 'image' : 'text';
+    }
+
+    if (selectedMode === 'p2p') {
       // PHASE 5: Pre-Paid Auto Swap AI Compute
-      const paymentMsgId = (Date.now() + 1).toString();
+      const paymentMsgId = (Date.now() + 2).toString();
       const paymentToolCall: Message = {
         id: paymentMsgId,
         sender: 'agent',
-        thought: "User selected QVAC Shared Network. Initiating auto-swap to pay 1 USDT for decentralized AI compute.",
+        thought: "User selected P2P Shared Network. Initiating auto-swap to pay 1 USDT for decentralized AI compute.",
         text: "",
         tools: [{
           toolName: "prepare_bch_swap",
@@ -113,9 +144,9 @@ export const ChatFeed: React.FC = () => {
       await processSwapTool(paymentToolCall.tools![0].args, paymentMsgId);
 
       // Compute is paid! Now actually execute the prompt
-      const aiResponse = await qvacChat(newUserMsg.text, modelType);
+      const aiResponse = await qvacChat(newUserMsg.text, 'p2p', modality);
       
-      const newAgentMsgId = (Date.now() + 2).toString();
+      const newAgentMsgId = (Date.now() + 3).toString();
       const newAgentMsg: Message = {
         id: newAgentMsgId,
         sender: 'agent',
@@ -139,9 +170,9 @@ export const ChatFeed: React.FC = () => {
     }
 
     // Default Local Hardware execution (No compute fee)
-    const aiResponse = await qvacChat(newUserMsg.text, modelType);
+    const aiResponse = await qvacChat(newUserMsg.text, 'local', modality);
     
-    const newAgentMsgId = (Date.now() + 1).toString();
+    const newAgentMsgId = (Date.now() + 2).toString();
     const newAgentMsg: Message = {
       id: newAgentMsgId,
       sender: 'agent',
@@ -217,12 +248,13 @@ export const ChatFeed: React.FC = () => {
       <div className="p-4 border-t border-gray-800 bg-gray-900">
         <div className="max-w-4xl mx-auto flex gap-4">
           <select 
-            value={modelType}
-            onChange={(e) => setModelType(e.target.value as 'local' | 'qvac')}
+            value={routingPolicy}
+            onChange={(e) => setRoutingPolicy(e.target.value as 'auto' | 'local' | 'p2p')}
             className="bg-gray-800 text-white px-4 py-4 rounded-xl border border-gray-700 focus:outline-none focus:border-orange-500 cursor-pointer"
           >
-            <option value="local">Local Hardware Model</option>
-            <option value="qvac">QVAC Shared Network (USDT)</option>
+            <option value="auto">Auto (Hardware Aware)</option>
+            <option value="local">Force Local Hardware</option>
+            <option value="p2p">Force P2P Premium</option>
           </select>
           <input 
             type="text" 
