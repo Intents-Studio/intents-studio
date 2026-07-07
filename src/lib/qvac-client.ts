@@ -121,6 +121,42 @@ export const getModelRegistryList = async (): Promise<ModelRegistryEntry[]> => {
   return _loadStaticModels();
 };
 
+// ── Real cache/load state for a single model ─────────────────────────────────
+// Distinct from download-progress events (which only cover an in-flight download) —
+// this is the at-rest truth for "is this already on disk from a previous session."
+export interface ModelCacheFile {
+  path: string;
+  isCached: boolean;
+  actualSize?: number;
+  cachedAt?: string;
+}
+
+export interface ModelInfo {
+  isCached: boolean;
+  isLoaded: boolean;
+  actualSize?: number;
+  cachedAt?: string;
+  cacheFiles: ModelCacheFile[];
+  quantization?: string;
+  params?: string;
+}
+
+export const getModelInfo = async (name: string): Promise<ModelInfo | null> => {
+  if (window.electron && window.electron.ipcRenderer) {
+    const res = await window.electron.ipcRenderer.invoke('get-model-info', { name });
+    return res?.success ? (res.info as ModelInfo) : null;
+  }
+  return null; // browser dev fallback — no on-disk cache to inspect
+};
+
+export const showModelInFolder = async (path: string): Promise<boolean> => {
+  if (window.electron && window.electron.ipcRenderer) {
+    const res = await window.electron.ipcRenderer.invoke('show-model-in-folder', { path });
+    return !!res?.success;
+  }
+  return false;
+};
+
 // ── Marketplace & P2P Registry ────────────────────────────────────────────────
 export interface MarketplaceListing {
   providerPublicKey: string;

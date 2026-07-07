@@ -4,7 +4,7 @@
 // API Reference: https://docs.qvac.tether.io/ai-capabilities/text-generation
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { app, BrowserWindow, ipcMain } from 'electron';
+import { app, BrowserWindow, ipcMain, shell } from 'electron';
 import path from 'path';
 import fs from 'fs';
 import os from 'os';
@@ -193,6 +193,35 @@ app.whenReady().then(async () => {
     return { success: false, error: 'modelRegistryList not available', models: [] };
   });
 
+  // ── Model Info (real cache/load state — for the Models detail pane) ───────────
+  // Docs: getModelInfo({ name }) → { isCached, isLoaded, actualSize, cachedAt,
+  // cacheFiles: [{ path, isCached, actualSize, cachedAt }], ... }. Distinct from the
+  // download-progress events, which only cover an in-flight download — this is the
+  // at-rest truth for "is this already on disk from a previous session."
+  ipcMain.handle('get-model-info', async (event, { name }) => {
+    const sdk = await getSDK();
+    if (!sdk?.getModelInfo) return { success: false, error: 'getModelInfo not available' };
+    try {
+      const info = await sdk.getModelInfo({ name });
+      return { success: true, info };
+    } catch (e) {
+      return { success: false, error: e.message };
+    }
+  });
+
+  // ── Reveal a cached model file in the OS file explorer ─────────────────────────
+  // There is no SDK API to delete an already-downloaded model's weight file (only
+  // cancel-during-download and unrelated KV-cache deletion exist) — this lets the
+  // user find and remove it manually instead of the app pretending it can.
+  ipcMain.handle('show-model-in-folder', (event, { path: filePath }) => {
+    if (!filePath) return { success: false, error: 'No path provided' };
+    try {
+      shell.showItemInFolder(filePath);
+      return { success: true };
+    } catch (e) {
+      return { success: false, error: e.message };
+    }
+  });
 
   // ── Download Lifecycle State ───────────────────────────────────────────────────
   // Per the QVAC docs: downloadAsset() returns a decorated promise with .requestId
