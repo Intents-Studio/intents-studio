@@ -243,7 +243,7 @@ export const DeveloperDashboard: React.FC = () => {
               <div className="ip-card-hd"><Brain size={16} /><span>Loaded model</span></div>
               <div className="ip-card-bd">
                 <div className="flex items-center gap-3.5">
-                  <div className="w-11 h-11 rounded-[11px] grid place-items-center text-[#d9c7ff] bg-gradient-to-br from-brand-700/40 to-brand2-500/25 shrink-0">
+                  <div className="w-11 h-11 rounded-[11px] grid place-items-center text-brand-700 bg-brand-100 dark:text-[#d9c7ff] dark:bg-none dark:bg-gradient-to-br dark:from-brand-700/40 dark:to-brand2-500/25 shrink-0">
                     <Brain size={22} />
                   </div>
                   <div className="min-w-0">
@@ -452,7 +452,7 @@ export const DeveloperDashboard: React.FC = () => {
                     onClick={() => handleLoad(m.modelId)}
                     className="flex items-center gap-3 p-3 rounded-[10px] text-left border border-transparent hover:bg-ink-850 hover:border-ink-700 disabled:opacity-50 disabled:cursor-not-allowed transition"
                   >
-                    <div className="w-8 h-8 rounded-lg grid place-items-center bg-gradient-to-br from-brand-700/40 to-brand2-500/25 text-brand-300 shrink-0"><Brain size={15} /></div>
+                    <div className="w-8 h-8 rounded-lg grid place-items-center bg-brand-100 text-brand-700 dark:bg-none dark:bg-gradient-to-br dark:from-brand-700/40 dark:to-brand2-500/25 dark:text-brand-300 shrink-0"><Brain size={15} /></div>
                     <div className="min-w-0 flex-1">
                       <div className="ip-mono text-[12.5px] truncate">{m.name || m.modelId}</div>
                       <div className="text-ink-500 text-[11px]">{fmtGB(m.expectedSize)} · {m.engine}</div>

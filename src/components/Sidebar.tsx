@@ -62,7 +62,7 @@ const Sidebar: React.FC = () => {
           <NavLink to="/developer" className={linkClass}>
             <TerminalSquare size={17} className="shrink-0 opacity-90" />
             <span>Developer</span>
-            <span className="ml-auto text-[9px] font-bold uppercase tracking-wider text-brand-300 bg-brand-700/20 border border-brand-700/40 px-1.5 py-0.5 rounded">
+            <span className="ml-auto text-[9px] font-bold uppercase tracking-wider text-brand-700 bg-brand-100 border border-brand-300 dark:text-brand-300 dark:bg-brand-700/20 dark:border-brand-700/40 px-1.5 py-0.5 rounded">
               Server
             </span>
           </NavLink>

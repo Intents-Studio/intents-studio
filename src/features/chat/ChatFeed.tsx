@@ -11,6 +11,7 @@ import {
   deriveTitle, relativeTime, DEFAULT_TITLE,
   type Conversation, type ChatMessage,
 } from '@/lib/conversations';
+import { getPreferences } from '@/lib/preferences';
 import { useBCHSwap } from '@/context/BCHSwapContext';
 import { useWDK } from '@/context/WDKProvider';
 import { PreflightCard } from '@/components/PreflightCard';
@@ -118,6 +119,13 @@ export const ChatFeed: React.FC = () => {
     setActiveId(fresh.id);
   };
 
+  // Lets the command palette (Ctrl/Cmd+K → "New chat") trigger this from outside
+  useEffect(() => {
+    const onNewChat = () => handleNewChat();
+    window.addEventListener('ip:new-chat', onNewChat);
+    return () => window.removeEventListener('ip:new-chat', onNewChat);
+  }, []);
+
   const handlePin = (convId: string) => {
     patchConversation(convId, c => ({ pinned: !c.pinned }));
   };
@@ -173,6 +181,10 @@ export const ChatFeed: React.FC = () => {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+  // Re-read on each render so a Settings change (another mounted instance) takes effect
+  // immediately without requiring a remount — this call is cheap (a JSON.parse of a
+  // small localStorage blob), not worth memoizing.
+  const prefs = getPreferences();
 
   const { executeSwap, detectSwapType } = useBCHSwap();
   const { bchAddress } = useWDK();
@@ -252,16 +264,18 @@ export const ChatFeed: React.FC = () => {
     setGeneratingConvId(convId);
 
     const unsubStart = onInferenceStarted(({ requestId }) => setActiveRequestId(requestId));
-    const unsubToken = onQvacToken((t) => {
+    // "Stream tokens" off → skip live deltas entirely; the final qvacChat() result
+    // (awaited below) still fills in the message once generation completes.
+    const unsubToken = prefs.streamTokens ? onQvacToken((t) => {
       contentBuf += t;
       patchMessageFor(convId, agentMsgId, { text: contentBuf, streaming: true });
-    });
-    const unsubThink = onQvacThinking((t) => {
+    }) : () => {};
+    const unsubThink = prefs.streamTokens ? onQvacThinking((t) => {
       const wasEmpty = thinkBuf.length === 0;
       thinkBuf += t;
       patchMessageFor(convId, agentMsgId, { thought: thinkBuf });
-      if (wasEmpty) setOpenThoughts(prev => new Set(prev).add(agentMsgId));
-    });
+      if (wasEmpty && prefs.showReasoningByDefault) setOpenThoughts(prev => new Set(prev).add(agentMsgId));
+    }) : () => {};
     const unsubDone = onQvacStreamDone(() => {});
 
     try {
@@ -430,7 +444,8 @@ export const ChatFeed: React.FC = () => {
   };
 
   const onComposerKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    const sendKeyPressed = prefs.sendOnEnter ? (e.key === 'Enter' && !e.shiftKey) : (e.key === 'Enter' && (e.metaKey || e.ctrlKey));
+    if (sendKeyPressed) {
       e.preventDefault();
       handleSend();
     }
@@ -530,7 +545,7 @@ export const ChatFeed: React.FC = () => {
         <div ref={scrollRef} onScroll={handleScroll} className="flex-1 overflow-y-auto px-6 py-6 relative">
           {isEmptyThread && (
             <div className="max-w-xl mx-auto mt-10 text-center">
-              <div className="w-12 h-12 rounded-2xl mx-auto mb-4 grid place-items-center bg-gradient-to-br from-brand-700/40 to-brand2-500/25 text-brand-300">
+              <div className="w-12 h-12 rounded-2xl mx-auto mb-4 grid place-items-center bg-brand-100 text-brand-700 dark:bg-none dark:bg-gradient-to-br dark:from-brand-700/40 dark:to-brand2-500/25 dark:text-brand-300">
                 <Sparkles size={22} />
               </div>
               <div className="flex flex-col gap-2 mt-6">
@@ -704,7 +719,7 @@ export const ChatFeed: React.FC = () => {
                   onClick={() => setRoutingPolicy(p)}
                   className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
                     routingPolicy === p
-                      ? 'bg-brand-700/25 border-brand-700/50 text-brand-200'
+                      ? 'bg-brand-100 border-brand-300 text-brand-700 dark:bg-brand-700/25 dark:border-brand-700/50 dark:text-brand-200'
                       : 'bg-ink-900/60 border-ink-700/60 text-ink-500 hover:text-ink-300'
                   }`}
                 >
@@ -736,7 +751,7 @@ export const ChatFeed: React.FC = () => {
             <p className="text-[10.5px] text-ink-600 mt-1.5 px-1">
               {isGenerating && generatingConvId !== activeId
                 ? <span className="text-amber-400">Another conversation is still generating a response…</span>
-                : 'Enter to send · Shift+Enter for a new line'}
+                : prefs.sendOnEnter ? 'Enter to send · Shift+Enter for a new line' : 'Ctrl/Cmd+Enter to send · Enter for a new line'}
             </p>
           </div>
         </div>
