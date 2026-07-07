@@ -12,6 +12,27 @@
 
 ---
 
+## 0. Implementation status (B2 minimum ✅ shipped)
+
+`src/cli-serve.ts` implements the B2 milestone from §10 below:
+
+| Item | Status |
+|---|---|
+| Reuses `electron/local-server/server.js` unmodified via the injected-engine port | ✅ — proves out §2's design goal directly: the port already existed by construction, not as a retrofit |
+| `--model`, `--host`, `--port`, `--api-key` flags | ✅ |
+| `/v1/models`, `/v1/chat/completions` (stream + non-stream), `/v1/messages`, `/v1/embeddings` | ✅ (inherited from `server.js` — identical wire contract to Mode A) |
+| Eager SDK/registry warm-up at boot (so `/v1/models` has data before any completion runs) | ✅ |
+| Graceful SIGINT/SIGTERM → unload model → `server.stop()` | ✅ implemented, **not live-fire-tested** — Windows doesn't deliver POSIX signals via an external `kill` the way Ctrl+C does; needs a real terminal check |
+| Run mechanism | `node src/cli-serve.ts` directly — Node 22.18+/23.6+/24 strips basic TS syntax natively, no build step |
+| `--provider` (DHT/marketplace composition), `--idle-ttl`/`--max-loaded` (LRU), `--daemon`, config file, `qvac` subcommand restructuring (`chat`/`get`/`ls`/`provider`) | ❌ not built — still the plan below |
+| Multi-model concurrent residency | ❌ — one resident model at a time, same simplification as Mode A |
+
+**Why not wired through the existing `cli`/`server` npm scripts:** neither actually works today. `npm run cli` expects `dist/cli.js`, which `tsc -b` never emits (`tsconfig.app.json` has `noEmit: true` over all of `src/`) — there is no `dist/cli.js` on disk. `npm run server` shells out to `tsx`, which is not an installed dependency (`node_modules/.bin` has no `tsx`). Both were verified broken before choosing the `node src/cli-serve.ts` path instead.
+
+**Live verification performed:** started the real process (no fake engine), confirmed boot log shows the QVAC registry loading (750 models), hit `GET /health` and `GET /v1/models` over actual HTTP, confirmed the model-list filter (text-only, no tts/diffusion/mmproj) and `401` on an unauthenticated `POST /v1/chat/completions` — both identical to Mode A's behavior, as expected since it's the same `server.js`.
+
+---
+
 ## 1. When Mode B is used
 
 | Scenario | Why Mode B, not Mode A |

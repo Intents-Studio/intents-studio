@@ -164,8 +164,12 @@ site in `web/`, brand tokens shared with the app, OS-detected downloads sourced 
 - Also fixed the same deprecated `modelType: 'llm'` → `'llamacpp-completion'` alias in `electron/main.js`'s main load-model path (only the local-server's JIT loader had gotten this fix before).
 - Not done: request inspector, download speed/ETA, structured-output/generation-params exposed in the Chat composer itself (server-side only for now).
 
-**Phase 5 — Mode B**
-Models/Marketplace/Solvers/Profile theme rollout ✅ done (Track A, ahead of schedule). Remaining: headless `qvac serve` (Mode B doc).
+**Phase 5 — Mode B** ✅ B2 milestone shipped
+- `src/cli-serve.ts` — headless `qvac serve` daemon. Reuses `electron/local-server/server.js` completely unmodified (it was already framework-agnostic by design — engine injected via `init()` — precisely so this would work); a new engine talks to `@qvac/sdk` directly instead of Electron's IPC/renderer state.
+- Run via `node src/cli-serve.ts` — Node 22.18+/23.6+/24 strips basic TS syntax natively, so no build step. Deliberately *not* wired through the existing `cli`/`server` npm scripts: both are actually broken today (`cli` expects `dist/cli.js`, which `tsc -b` never emits since `tsconfig.app.json` is `noEmit`; `server` shells out to `tsx`, which isn't an installed dependency). Verified live: started the real process, hit `/health` and `/v1/models` over real HTTP, confirmed the model filter and 401-without-key auth match the in-Electron server exactly (same shared code).
+- New `electron/local-server/server.d.ts` — ambient types for the shared module so importing it from TypeScript type-checks for real instead of falling back to implicit-any.
+- Models/Marketplace/Solvers/Profile theme rollout ✅ done (Track A, ahead of schedule).
+- Not done (full Mode B vision, see the Mode B doc): `--provider`/DHT composition, `--idle-ttl`/`--max-loaded` LRU, `--daemon`, config file, CLI subcommand restructuring (`qvac chat/get/ls/provider`), multi-model concurrent residency. Graceful SIGINT/SIGTERM shutdown is implemented but not live-fire-tested — Windows doesn't deliver POSIX signals the way an external `kill` implies, so this needs a real Ctrl+C check.
 
 ---
 
