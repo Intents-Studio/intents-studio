@@ -28,7 +28,8 @@ const App: React.FC = () => {
     <Router>
       <div className="flex h-screen ip-surface">
         <Sidebar />
-        <main className="flex-1 overflow-hidden relative">
+        {/* pt-14 reserves space for Sidebar's fixed mobile top bar (hidden at lg+) */}
+        <main className="flex-1 min-w-0 overflow-hidden relative pt-14 lg:pt-0">
           <Routes>
             <Route path="/" element={<Navigate to="/trade" replace />} />
             <Route path="/trade" element={<ChatFeed />} />

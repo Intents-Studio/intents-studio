@@ -81,7 +81,8 @@ export const ChatFeed: React.FC = () => {
     return stored.length > 0 ? stored : [createConversation()];
   });
   const [activeId, setActiveId] = useState<string>(() => conversations[0].id);
-  const [railOpen, setRailOpen] = useState(true);
+  // Starts open on wide windows, collapsed on narrow ones — always toggleable either way
+  const [railOpen, setRailOpen] = useState(() => typeof window !== 'undefined' && window.innerWidth >= 1024);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameText, setRenameText] = useState('');
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
