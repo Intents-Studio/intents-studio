@@ -382,7 +382,7 @@ app.whenReady().then(async () => {
   //   P2P:     loadModel({ modelSrc, delegate: { providerPublicKey, timeout, fallbackToLocal } })
   // Both return Promise<string> & { requestId } — decorated promise pattern.
   // Cold-DHT first connect can take 15–45s — use timeout: 60_000 on first call.
-  ipcMain.handle('load-model', async (event, { modelSrc, mode, providerPublicKey }) => {
+  ipcMain.handle('load-model', async (event, { modelSrc, mode, providerPublicKey, modelConfig }) => {
     try {
       currentInferenceMode = mode === 'p2p' ? 'p2p' : 'local';
 
@@ -442,11 +442,16 @@ app.whenReady().then(async () => {
 
       // ── Local Inference ───────────────────────────────────────────────────────
       sendStatus('info', `Loading model weights locally: ${modelSrc}`);
+      if (modelConfig && Object.keys(modelConfig).length > 0) {
+        sendStatus('info', `Config: ${JSON.stringify(modelConfig)}`);
+      }
       let loadLastPct = -1;
 
       const loadOp = sdk.loadModel({
         modelSrc,
-        modelType: 'llm',
+        // 'llamacpp-completion' is the non-deprecated form of the 'llm' alias
+        modelType: 'llamacpp-completion',
+        ...(modelConfig && Object.keys(modelConfig).length > 0 ? { modelConfig } : {}),
         onProgress: (p) => {
           const pct = Math.round(p.percentage ?? 0);
           if (pct !== loadLastPct) {

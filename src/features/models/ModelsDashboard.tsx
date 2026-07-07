@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import {
   Brain, Download, HardDrive, Trash2, Pause,
-  X, Loader2, CheckCircle2, AlertTriangle, RefreshCw, StopCircle
+  X, Loader2, CheckCircle2, AlertTriangle, RefreshCw, StopCircle, Settings2
 } from 'lucide-react';
 import {
   getSystemSpecs, loadQvacModel, unloadQvacModel, getActiveModel,
@@ -10,6 +10,7 @@ import {
 } from '@/lib/qvac-client';
 import type { SystemSpecs, ModelRegistryEntry } from '@/lib/qvac-client';
 import { PreflightCard } from '@/components/PreflightCard';
+import { getModelConfig, saveModelConfig, MODEL_CONFIG_DEFAULTS } from '@/lib/modelConfigs';
 
 interface DownloadProgress {
   percentage: number;
@@ -42,6 +43,8 @@ export const ModelsDashboard: React.FC = () => {
   const [registryModels, setRegistryModels] = useState<ModelRegistryEntry[]>([]);
   const [modelGroup, setModelGroup] = useState<string>('llm');
   const [statusLog, setStatusLog] = useState<StatusEvent[]>([]);
+  const [configOpenId, setConfigOpenId] = useState<string | null>(null);
+  const [configDraft, setConfigDraft] = useState<{ ctx_size: number; gpu_layers: number; device: 'gpu' | 'cpu' }>(MODEL_CONFIG_DEFAULTS);
 
   const addStatus = useCallback((stage: string, message: string) => {
     setStatusLog(prev => [{ ts: Date.now(), stage, message }, ...prev].slice(0, 50));
@@ -151,8 +154,10 @@ export const ModelsDashboard: React.FC = () => {
 
   const handleLoadLocal = async (modelId: string) => {
     setIsLoading(modelId);
-    addStatus('info', `Loading model into memory: ${modelId}`);
-    const result = await loadQvacModel(modelId, 'local');
+    const config = getModelConfig(modelId);
+    const configNote = Object.keys(config).length > 0 ? ` (${JSON.stringify(config)})` : '';
+    addStatus('info', `Loading model into memory: ${modelId}${configNote}`);
+    const result = await loadQvacModel(modelId, 'local', config);
     if (result?.success) {
       setActiveModel(result.modelId);
       addStatus('success', `✅ Model loaded and ready: ${result.modelId}`);
@@ -160,6 +165,21 @@ export const ModelsDashboard: React.FC = () => {
       addStatus('error', `Load failed: ${result?.error}`);
     }
     setIsLoading(null);
+  };
+
+  const toggleConfig = (modelId: string) => {
+    if (configOpenId === modelId) {
+      setConfigOpenId(null);
+      return;
+    }
+    setConfigDraft({ ...MODEL_CONFIG_DEFAULTS, ...getModelConfig(modelId) });
+    setConfigOpenId(modelId);
+  };
+
+  const updateModelConfig = (modelId: string, patch: Partial<typeof MODEL_CONFIG_DEFAULTS>) => {
+    const next = { ...configDraft, ...patch };
+    setConfigDraft(next);
+    saveModelConfig(modelId, next);
   };
 
   const handleUnload = async () => {
@@ -333,6 +353,13 @@ export const ModelsDashboard: React.FC = () => {
                             <Download size={14} /> Download
                           </button>
                         )}
+                        <button
+                          onClick={() => toggleConfig(model.modelId)}
+                          className={`ip-btn ip-btn-icon ${configOpenId === model.modelId ? 'border-brand-500 text-brand-400' : ''}`}
+                          title="Load configuration"
+                        >
+                          <Settings2 size={14} />
+                        </button>
                         <button onClick={() => handleLoadLocal(model.modelId)} disabled={isLoading !== null}
                           className={`ip-btn disabled:opacity-50 ${
                             isLoading === model.modelId
@@ -347,6 +374,46 @@ export const ModelsDashboard: React.FC = () => {
                     )}
                   </div>
                 </div>
+
+                {/* Per-model load config — persisted, applied on next Load */}
+                {configOpenId === model.modelId && (
+                  <div className="mt-4 pt-4 border-t border-ink-700/50 grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-[11px] uppercase tracking-wider text-ink-500 mb-1.5 font-semibold">Context Size</label>
+                      <input
+                        type="number"
+                        min={128}
+                        step={128}
+                        value={configDraft.ctx_size}
+                        onChange={e => { const n = parseInt(e.target.value, 10); updateModelConfig(model.modelId, { ctx_size: Number.isNaN(n) ? MODEL_CONFIG_DEFAULTS.ctx_size : n }); }}
+                        className="w-full bg-ink-950/60 border border-ink-700 rounded-lg px-3 py-2 text-sm text-ink-100 focus:outline-none focus:border-brand-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] uppercase tracking-wider text-ink-500 mb-1.5 font-semibold">GPU Layers</label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={99}
+                        value={configDraft.gpu_layers}
+                        onChange={e => { const n = parseInt(e.target.value, 10); updateModelConfig(model.modelId, { gpu_layers: Number.isNaN(n) ? MODEL_CONFIG_DEFAULTS.gpu_layers : n }); }}
+                        className="w-full bg-ink-950/60 border border-ink-700 rounded-lg px-3 py-2 text-sm text-ink-100 focus:outline-none focus:border-brand-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] uppercase tracking-wider text-ink-500 mb-1.5 font-semibold">Device</label>
+                      <select
+                        value={configDraft.device}
+                        onChange={e => updateModelConfig(model.modelId, { device: e.target.value as 'gpu' | 'cpu' })}
+                        className="w-full bg-ink-950/60 border border-ink-700 rounded-lg px-3 py-2 text-sm text-ink-100 focus:outline-none focus:border-brand-500"
+                      >
+                        <option value="gpu">GPU (Vulkan/Metal)</option>
+                        <option value="cpu">CPU</option>
+                      </select>
+                    </div>
+                    <p className="sm:col-span-3 text-[11px] text-ink-600">Saved per model — applies the next time you click Load.</p>
+                  </div>
+                )}
               </div>
             );
           })}
