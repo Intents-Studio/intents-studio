@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import Sidebar from './components/Sidebar';
+import { CommandPalette } from './components/CommandPalette';
 import { ChatFeed } from './features/chat/ChatFeed';
 import { SolversDashboard } from './features/solvers/SolversDashboard';
 import { ProfileDashboard } from './features/profile/ProfileDashboard';
@@ -9,8 +10,20 @@ import { ModelsDashboard } from './features/models/ModelsDashboard';
 import { SettingsDashboard } from './features/settings/SettingsDashboard';
 import { MarketplaceDashboard } from './features/marketplace/MarketplaceDashboard';
 import { DeveloperDashboard } from './features/developer/DeveloperDashboard';
+import { getPreferences } from './lib/preferences';
+import { getLocalServerStatus, startLocalServer } from './lib/qvac-client';
 
 const App: React.FC = () => {
+  // Auto-start the local inference server on launch if the user opted in
+  // (Settings → Local Server). Lives here, not in the Developer tab, so it
+  // runs regardless of which page the app opens to.
+  useEffect(() => {
+    if (!getPreferences().localServerAutoStart) return;
+    getLocalServerStatus().then(status => {
+      if (!status.running) startLocalServer().catch(console.error);
+    }).catch(console.error);
+  }, []);
+
   return (
     <Router>
       <div className="flex h-screen ip-surface">
@@ -29,6 +42,7 @@ const App: React.FC = () => {
             <Route path="/settings" element={<SettingsDashboard />} />
           </Routes>
         </main>
+        <CommandPalette />
       </div>
     </Router>
   );
