@@ -9,6 +9,7 @@ import path from 'path';
 import fs from 'fs';
 import os from 'os';
 import { fileURLToPath } from 'url';
+import * as localServer from './local-server/server.js';
 
 // Disable sandbox for QVAC native worker compatibility on Windows
 app.commandLine.appendSwitch('no-sandbox');
@@ -123,6 +124,26 @@ async function getSDK() {
 app.whenReady().then(async () => {
   createWindow();
   loadMarketplaceFromDisk();
+
+  // ── Local Inference Server (Mode A) ───────────────────────────────────────────
+  // Binds the OpenAI-/Anthropic-compatible HTTP surface to the app's active model
+  // and the same sdk.completion() loop the chat UI uses.
+  localServer.init({
+    getSdk: getSDK,
+    getActiveModelId: () => activeQvacModelId,
+    getMode: () => currentInferenceMode,
+    getModels: () => _staticModels,
+    loadModel: async (modelSrc) => {
+      const sdk = await getSDK();
+      if (!sdk?.loadModel) throw new Error('QVAC SDK not ready');
+      // 'llamacpp-completion' is the non-deprecated form of the 'llm' alias
+      const modelId = await sdk.loadModel({ modelSrc, modelType: 'llamacpp-completion' });
+      activeQvacModelId = modelId;
+      currentInferenceMode = 'local';
+      return modelId;
+    },
+    log: (line) => mainWindow?.webContents.send('local-server-log', line),
+  });
 
   // Load devrel context for AI system prompt
   let contextData = '';
@@ -647,6 +668,31 @@ app.whenReady().then(async () => {
     return { online };
   });
 
+  // ── Local Inference Server IPC ────────────────────────────────────────────────
+  ipcMain.handle('local-server-status', () => localServer.getStatus());
+
+  ipcMain.handle('local-server-start', async (event, config = {}) => {
+    try {
+      return await localServer.start(config);
+    } catch (e) {
+      sendStatus('error', `Local server failed to start: ${e.message}`);
+      return { ...localServer.getStatus(), error: e.message };
+    }
+  });
+
+  ipcMain.handle('local-server-stop', async () => await localServer.stop());
+
+  ipcMain.handle('local-server-config', (event, config = {}) => localServer.updateConfig(config));
+
+  ipcMain.handle('local-server-regen-key', () => localServer.regenerateApiKey());
+
+  ipcMain.handle('local-server-tunnel-start', async () => {
+    const r = await localServer.startTunnel();
+    return { tunnelUrl: r.tunnelUrl ?? null, error: r.error };
+  });
+
+  ipcMain.handle('local-server-tunnel-stop', () => localServer.stopTunnel());
+
   // ── QVAC Chat (token streaming via IPC push) ───────────────────────────────────
   //
   // The renderer calls this and immediately subscribes to:
@@ -778,6 +824,10 @@ app.whenReady().then(async () => {
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
+});
+
+app.on('before-quit', () => {
+  try { localServer.stop(); } catch { /* noop */ }
 });
 
 app.on('window-all-closed', () => {
