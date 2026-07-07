@@ -2,13 +2,13 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   TerminalSquare, Copy, Check, RefreshCw, Menu, Brain, Trash2, Plug,
   Boxes, Radio, ScrollText, Settings2, AlertTriangle, Cable, Plus,
-  Download, Loader2, Search, X,
+  Download, Loader2, Search, X, Braces, Play,
 } from 'lucide-react';
 import {
   getLocalServerStatus, startLocalServer, stopLocalServer, updateLocalServerConfig,
   startServerTunnel, stopServerTunnel, regenerateServerApiKey, onLocalServerLog,
   getModelRegistryList, loadQvacModel, unloadQvacModel, onModelDownloadProgress,
-  getSystemSpecs,
+  getSystemSpecs, testLocalEmbeddings,
   type LocalServerStatus, type ServerLogLine, type ModelRegistryEntry, type SystemSpecs,
 } from '@/lib/qvac-client';
 import { PreflightCard } from '@/components/PreflightCard';
@@ -62,18 +62,43 @@ export const DeveloperDashboard: React.FC = () => {
   const [loadPct, setLoadPct] = useState(0);
   const [systemSpecs, setSystemSpecs] = useState<SystemSpecs | null>(null);
 
+  // Embeddings playground
+  const [embedModel, setEmbedModel] = useState('');
+  const [embedInput, setEmbedInput] = useState('');
+  const [embedBusy, setEmbedBusy] = useState(false);
+  const [embedResult, setEmbedResult] = useState<{ vectors: number[][]; usage?: { total_tokens: number } } | null>(null);
+  const [embedError, setEmbedError] = useState<string | null>(null);
+
   const refresh = useCallback(async () => {
     setStatus(await getLocalServerStatus());
   }, []);
 
   useEffect(() => {
     refresh().catch(console.error);
-    getModelRegistryList().then(setModels).catch(console.error);
+    getModelRegistryList().then(list => {
+      setModels(list);
+      const firstEmbedding = list.find(m => m.addon === 'embeddings');
+      if (firstEmbedding) setEmbedModel(prev => prev || firstEmbedding.modelId);
+    }).catch(console.error);
     getSystemSpecs().then(setSystemSpecs).catch(console.error);
     const unsubLog = onLocalServerLog((line) => setLog(prev => [...prev.slice(-80), line]));
     const unsubProg = onModelDownloadProgress((p) => setLoadPct(p.percentage));
     return () => { unsubLog(); unsubProg(); };
   }, [refresh]);
+
+  const embeddingModels = models.filter(m => m.addon === 'embeddings');
+
+  const runEmbeddingsTest = async () => {
+    const lines = embedInput.split('\n').map(l => l.trim()).filter(Boolean);
+    if (!embedModel || lines.length === 0) return;
+    setEmbedBusy(true);
+    setEmbedError(null);
+    setEmbedResult(null);
+    const res = await testLocalEmbeddings(embedModel, lines.length === 1 ? lines[0] : lines);
+    if (res.ok && res.data) setEmbedResult({ vectors: res.data, usage: res.usage });
+    else setEmbedError(res.error ?? 'Unknown error');
+    setEmbedBusy(false);
+  };
 
   const llmModels = models
     .filter(m =>
@@ -313,6 +338,65 @@ export const DeveloperDashboard: React.FC = () => {
                     </div>
                   ))}
                 </div>
+              </div>
+            </div>
+
+            {/* Embeddings Playground */}
+            <div className="ip-card">
+              <div className="ip-card-hd"><Braces size={16} /><span>Embeddings Playground</span></div>
+              <div className="ip-card-bd space-y-3">
+                <div className="flex flex-col sm:flex-row gap-2.5">
+                  <select
+                    value={embedModel}
+                    onChange={e => setEmbedModel(e.target.value)}
+                    className="ip-input px-3 py-2 text-[12.5px] bg-ink-950/60 border border-ink-700 rounded-lg text-ink-100 sm:max-w-[260px]"
+                  >
+                    {embeddingModels.length === 0 && <option value="">No embedding models downloaded</option>}
+                    {embeddingModels.map(m => (
+                      <option key={m.modelId} value={m.modelId}>{m.name || m.modelId}</option>
+                    ))}
+                  </select>
+                  <button
+                    onClick={runEmbeddingsTest}
+                    disabled={embedBusy || !embedModel || !embedInput.trim()}
+                    className="ip-btn ip-btn-primary disabled:opacity-40 sm:ml-auto"
+                  >
+                    {embedBusy ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />}
+                    {embedBusy ? 'Embedding…' : 'Run'}
+                  </button>
+                </div>
+                <textarea
+                  value={embedInput}
+                  onChange={e => setEmbedInput(e.target.value)}
+                  placeholder={'One input per line, e.g.\nthe quick brown fox\nhello world'}
+                  rows={3}
+                  className="w-full ip-mono text-[12.5px] bg-ink-950/60 border border-ink-700 rounded-lg px-3 py-2.5 text-ink-100 placeholder:text-ink-600 outline-none focus:border-brand-500 resize-none"
+                />
+                {embedError && (
+                  <div className="text-[12.5px] text-red-400 bg-red-500/[.07] border border-red-500/25 rounded-lg px-3 py-2">{embedError}</div>
+                )}
+                {embedResult && (
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] text-ink-500">
+                      {embedResult.vectors.length} vector{embedResult.vectors.length === 1 ? '' : 's'} · {embedResult.vectors[0]?.length ?? 0} dims
+                      {embedResult.usage && <> · {embedResult.usage.total_tokens} tokens</>}
+                    </div>
+                    {embedResult.vectors.map((v, i) => (
+                      <div key={i} className="flex items-center gap-2 bg-ink-950/60 border border-ink-700/60 rounded-lg px-3 py-2">
+                        <span className="ip-mono text-[11px] text-ink-500 shrink-0">[{i}]</span>
+                        <span className="ip-mono text-[11px] text-ink-300 truncate">
+                          [{v.slice(0, 6).map(n => n.toFixed(4)).join(', ')}{v.length > 6 ? ', …' : ''}]
+                        </span>
+                        <button
+                          onClick={() => copy(`embed-${i}`, JSON.stringify(v))}
+                          className="ip-btn ip-btn-icon !p-1.5 ml-auto shrink-0"
+                        >
+                          {copied === `embed-${i}` ? <Check size={12} /> : <Copy size={12} />}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
 

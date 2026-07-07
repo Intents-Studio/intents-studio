@@ -48,9 +48,13 @@ export const getSystemSpecs = async (): Promise<SystemSpecs | null> => {
   };
 };
 
-export const loadQvacModel = async (modelSrc: string, mode: 'local' | 'p2p' = 'local') => {
+export const loadQvacModel = async (
+  modelSrc: string,
+  mode: 'local' | 'p2p' = 'local',
+  modelConfig?: import('./modelConfigs').ModelLoadConfig
+) => {
   if (window.electron && window.electron.ipcRenderer) {
-    const res = await window.electron.ipcRenderer.invoke('load-model', { modelSrc, mode });
+    const res = await window.electron.ipcRenderer.invoke('load-model', { modelSrc, mode, modelConfig });
     if (!res.success) throw new Error(res.error || 'Failed to load model');
     activeModelId = res.modelId;
     activeMode = res.mode;
@@ -462,6 +466,29 @@ export const onLocalServerLog = (callback: (line: ServerLogLine) => void) => {
     return () => window.electron.ipcRenderer.removeAllListeners('local-server-log');
   }
   return () => {};
+};
+
+// Exercises the server's own /v1/embeddings HTTP route — a real round trip through
+// the same surface an external tool would hit, not an IPC shortcut. Used by the
+// Developer tab's Embeddings Playground.
+export const testLocalEmbeddings = async (
+  model: string,
+  input: string | string[]
+): Promise<{ ok: boolean; data?: number[][]; usage?: { total_tokens: number }; error?: string }> => {
+  const status = await getLocalServerStatus();
+  if (!status.running) return { ok: false, error: 'Local server is not running — start it above first.' };
+  try {
+    const res = await fetch(`${status.url}/v1/embeddings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${status.config.apiKey}` },
+      body: JSON.stringify({ model, input }),
+    });
+    const json = await res.json();
+    if (!res.ok) return { ok: false, error: json?.error?.message ?? `HTTP ${res.status}` };
+    return { ok: true, data: json.data.map((d: { embedding: number[] }) => d.embedding), usage: json.usage };
+  } catch (e: any) {
+    return { ok: false, error: e?.message ?? String(e) };
+  }
 };
 
 // ── Dynamic Modality & Hardware Routing ─────────────────────────────────────
