@@ -7,7 +7,45 @@
    Dark, ink-blue ground with a purple→blue accent. Sourced from the
    Developer/Local Server design language and applied app-wide.
    ───────────────────────────────────────────────────────────────────────────── */
+/*
+ * Two token systems live here, both theme-aware via ThemeProvider's .light/.dark
+ * class on <html>:
+ *  - `--c-ink-*` / `--c-brand-*` / `--c-brand2-*` — "R G B" triples consumed by
+ *    Tailwind as rgb(var(--x) / <alpha-value>) so opacity modifiers (e.g. ink-900/60)
+ *    keep working. Semantic role is fixed across themes (ink-950 = most-recessed
+ *    surface, ink-400 = most-prominent text); only the literal lightness flips.
+ *  - `--ip-*` — hex tokens consumed directly by the `.ip-*` component layer below.
+ * Dark is the baseline (defined on :root); :root.light overrides both sets.
+ */
 :root {
+  /* ink neutrals (dark defaults) */
+  --c-ink-950: 8 9 13;
+  --c-ink-900: 15 18 24;
+  --c-ink-850: 20 24 33;
+  --c-ink-800: 26 31 43;
+  --c-ink-700: 36 42 55;
+  --c-ink-600: 51 60 77;
+  --c-ink-500: 98 107 125;
+  --c-ink-400: 154 163 180;
+
+  /* brand purple (dark defaults) */
+  --c-brand-50: 250 245 255;
+  --c-brand-100: 243 232 255;
+  --c-brand-200: 233 213 255;
+  --c-brand-300: 216 180 254;
+  --c-brand-400: 192 132 252;
+  --c-brand-500: 168 85 247;
+  --c-brand-600: 147 51 234;
+  --c-brand-700: 124 58 237;
+  --c-brand-800: 107 33 168;
+  --c-brand-900: 88 28 135;
+
+  /* brand2 blue (dark defaults) */
+  --c-brand2-400: 96 165 250;
+  --c-brand2-500: 59 130 246;
+  --c-brand2-600: 37 99 235;
+  --c-brand2-700: 29 78 216;
+
   --ip-bg:        #08090d;
   --ip-panel:     #0f1218;
   --ip-panel-2:   #141821;
@@ -34,6 +72,67 @@
   --ip-mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Code", Menlo, Consolas, monospace;
 
   --ip-glow: 0 8px 24px -12px rgba(124, 58, 237, .8);
+
+  --ip-ghost-bg:    #141a24;
+  --ip-track-off:   #2a3140;
+  --ip-track-border: #333c4d;
+  --ip-knob:        #e7e9ee;
+}
+
+:root.light {
+  /* ink neutrals — same semantic ramp, inverted lightness for a white ground */
+  --c-ink-950: 241 242 246;
+  --c-ink-900: 232 234 240;
+  --c-ink-850: 223 226 233;
+  --c-ink-800: 207 211 220;
+  --c-ink-700: 195 200 210;
+  --c-ink-600: 139 147 163;
+  --c-ink-500: 92 100 120;
+  --c-ink-400: 26 29 36;
+
+  /* brand purple — shifted one step darker than dark-mode so text/icon uses
+     (e.g. text-brand-400) stay legible on a white ground; pale tints (50-300,
+     used only as background washes) are unchanged. */
+  --c-brand-50: 250 245 255;
+  --c-brand-100: 243 232 255;
+  --c-brand-200: 233 213 255;
+  --c-brand-300: 216 180 254;
+  --c-brand-400: 168 85 247;
+  --c-brand-500: 147 51 234;
+  --c-brand-600: 124 58 237;
+  --c-brand-700: 107 33 168;
+  --c-brand-800: 88 28 135;
+  --c-brand-900: 76 22 112;
+
+  /* brand2 blue — same one-step-darker treatment */
+  --c-brand2-400: 59 130 246;
+  --c-brand2-500: 37 99 235;
+  --c-brand2-600: 29 78 216;
+  --c-brand2-700: 30 64 175;
+
+  --ip-bg:        #f5f6fa;
+  --ip-panel:     #ffffff;
+  --ip-panel-2:   #ffffff;
+  --ip-raised:    #eef0f5;
+  --ip-inset:     #eaecf2;
+
+  --ip-border:      #dde1e8;
+  --ip-border-soft: #e6e9ef;
+
+  --ip-text:   #14161c;
+  --ip-muted:  #5b6478;
+  --ip-faint:  #9099ab;
+
+  /* Button-fill purples stay vivid in both themes — white text sits on top either way */
+  --ip-purple:     #a855f7;
+  --ip-purple-dim: #7c3aed;
+  --ip-blue:       #3b82f6;
+  --ip-sky:        #60a5fa;
+
+  --ip-ghost-bg:    #eef0f5;
+  --ip-track-off:   #ccd1db;
+  --ip-track-border: #c3c9d4;
+  --ip-knob:        #ffffff;
 }
 
 @layer base {
@@ -93,12 +192,12 @@
   .ip-btn svg { width: 14px; height: 14px; }
   .ip-btn-primary { background: linear-gradient(90deg, var(--ip-purple-dim), var(--ip-purple)); color: #fff; box-shadow: var(--ip-glow); }
   .ip-btn-primary:hover { filter: brightness(1.08); }
-  .ip-btn-ghost { background: #141a24; color: var(--ip-muted); border-color: var(--ip-border); }
-  .ip-btn-ghost:hover { color: var(--ip-text); border-color: #333c4d; }
+  .ip-btn-ghost { background: var(--ip-ghost-bg); color: var(--ip-muted); border-color: var(--ip-border); }
+  .ip-btn-ghost:hover { color: var(--ip-text); border-color: var(--ip-track-border); }
   .ip-btn-danger { background: rgba(239, 68, 68, .12); color: #f38b8b; border-color: rgba(239, 68, 68, .3); }
   .ip-btn-danger:hover { background: rgba(239, 68, 68, .2); }
   .ip-btn-icon { padding: 8px; background: transparent; border-color: var(--ip-border); color: var(--ip-muted); }
-  .ip-btn-icon:hover { color: var(--ip-text); border-color: #333c4d; }
+  .ip-btn-icon:hover { color: var(--ip-text); border-color: var(--ip-track-border); }
 
   /* Pills / chips / badges */
   .ip-pill { display: inline-flex; align-items: center; gap: 8px; padding: 7px 11px; border-radius: 9px; font-family: var(--ip-mono); font-size: 12.5px; background: var(--ip-inset); border: 1px solid var(--ip-border); color: var(--ip-text); }
@@ -118,13 +217,13 @@
   .ip-verb-post { color: #93c5fd; background: rgba(59, 130, 246, .14); }
 
   /* Toggle switches */
-  .ip-switch { width: 44px; height: 25px; border-radius: 20px; background: #2a3140; position: relative; transition: background .18s; flex: 0 0 auto; border: 1px solid #333c4d; cursor: pointer; }
-  .ip-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 19px; height: 19px; border-radius: 50%; background: #e7e9ee; transition: transform .18s; }
+  .ip-switch { width: 44px; height: 25px; border-radius: 20px; background: var(--ip-track-off); position: relative; transition: background .18s; flex: 0 0 auto; border: 1px solid var(--ip-track-border); cursor: pointer; }
+  .ip-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 19px; height: 19px; border-radius: 50%; background: var(--ip-knob); transition: transform .18s; box-shadow: 0 1px 2px rgba(0,0,0,.25); }
   .ip-switch.on { background: linear-gradient(90deg, var(--ip-emerald), #0ea371); border-color: transparent; }
   .ip-switch.on::after { transform: translateX(19px); }
 
-  .ip-sw { width: 38px; height: 22px; border-radius: 20px; background: #2a3140; position: relative; cursor: pointer; flex: 0 0 auto; border: 1px solid #333c4d; }
-  .ip-sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #e7e9ee; transition: transform .16s; }
+  .ip-sw { width: 38px; height: 22px; border-radius: 20px; background: var(--ip-track-off); position: relative; cursor: pointer; flex: 0 0 auto; border: 1px solid var(--ip-track-border); }
+  .ip-sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--ip-knob); transition: transform .16s; box-shadow: 0 1px 2px rgba(0,0,0,.25); }
   .ip-sw.on { background: linear-gradient(90deg, var(--ip-purple-dim), var(--ip-purple)); border-color: transparent; }
   .ip-sw.on::after { transform: translateX(16px); }
 
@@ -134,6 +233,16 @@
 
   .ip-mono { font-family: var(--ip-mono); }
   .ip-tnum { font-variant-numeric: tabular-nums; }
+
+  /* Light-theme text overrides for classes whose colors are hardcoded rather than
+     var()-driven — dark values were tuned as pale text on a near-black wash; the
+     same wash on white needs a darker, saturated text color to stay legible. */
+  :root.light .ip-chip-local { color: #1d4ed8; }
+  :root.light .ip-chip-p2p { color: #7c3aed; }
+  :root.light .ip-badge-blue { color: #1d4ed8; }
+  :root.light .ip-verb-get { color: #059669; }
+  :root.light .ip-verb-post { color: #1d4ed8; }
+  :root.light .ip-btn-danger { color: #dc2626; }
 }
 
 @keyframes ip-pulse { 50% { opacity: .55; } }

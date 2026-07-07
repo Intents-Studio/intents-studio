@@ -1,5 +1,7 @@
 /** @type {import('tailwindcss').Config} */
 export default {
+  // Class-based, to match src/context/theme-provider.tsx (adds .light/.dark to <html>)
+  darkMode: 'class',
   content: [
     "./index.html",
     "./src/**/*.{js,ts,jsx,tsx}",
@@ -7,21 +9,43 @@ export default {
   theme: {
     extend: {
       colors: {
-        // Brand accent (purple → blue) — the app-wide identity
+        // Brand accent (purple → blue) — the app-wide identity.
+        // Values live in CSS custom properties (src/index.css) as "R G B" triples so
+        // Tailwind's opacity modifiers (e.g. brand-700/25) keep working, and so the
+        // same utility class (e.g. text-brand-400) resolves to a legible value in
+        // both the dark (default) and :root.light token sets.
         brand: {
-          DEFAULT: '#a855f7',
-          50: '#faf5ff', 100: '#f3e8ff', 200: '#e9d5ff', 300: '#d8b4fe',
-          400: '#c084fc', 500: '#a855f7', 600: '#9333ea', 700: '#7c3aed',
-          800: '#6b21a8', 900: '#581c87',
+          DEFAULT: 'rgb(var(--c-brand-500) / <alpha-value>)',
+          50: 'rgb(var(--c-brand-50) / <alpha-value>)',
+          100: 'rgb(var(--c-brand-100) / <alpha-value>)',
+          200: 'rgb(var(--c-brand-200) / <alpha-value>)',
+          300: 'rgb(var(--c-brand-300) / <alpha-value>)',
+          400: 'rgb(var(--c-brand-400) / <alpha-value>)',
+          500: 'rgb(var(--c-brand-500) / <alpha-value>)',
+          600: 'rgb(var(--c-brand-600) / <alpha-value>)',
+          700: 'rgb(var(--c-brand-700) / <alpha-value>)',
+          800: 'rgb(var(--c-brand-800) / <alpha-value>)',
+          900: 'rgb(var(--c-brand-900) / <alpha-value>)',
         },
         brand2: {
-          DEFAULT: '#3b82f6',
-          400: '#60a5fa', 500: '#3b82f6', 600: '#2563eb', 700: '#1d4ed8',
+          DEFAULT: 'rgb(var(--c-brand2-500) / <alpha-value>)',
+          400: 'rgb(var(--c-brand2-400) / <alpha-value>)',
+          500: 'rgb(var(--c-brand2-500) / <alpha-value>)',
+          600: 'rgb(var(--c-brand2-600) / <alpha-value>)',
+          700: 'rgb(var(--c-brand2-700) / <alpha-value>)',
         },
-        // Ink-blue neutrals — chosen ground, biased toward the accent (not pure grey)
+        // Ink-blue neutrals — chosen ground, biased toward the accent (not pure grey).
+        // Semantic role is fixed across themes (950 = most-recessed surface, 400 = most-
+        // prominent foreground text); only the literal lightness flips per theme.
         ink: {
-          950: '#08090d', 900: '#0f1218', 850: '#141821', 800: '#1a1f2b',
-          700: '#242a37', 600: '#333c4d', 500: '#626b7d', 400: '#9aa3b4',
+          950: 'rgb(var(--c-ink-950) / <alpha-value>)',
+          900: 'rgb(var(--c-ink-900) / <alpha-value>)',
+          850: 'rgb(var(--c-ink-850) / <alpha-value>)',
+          800: 'rgb(var(--c-ink-800) / <alpha-value>)',
+          700: 'rgb(var(--c-ink-700) / <alpha-value>)',
+          600: 'rgb(var(--c-ink-600) / <alpha-value>)',
+          500: 'rgb(var(--c-ink-500) / <alpha-value>)',
+          400: 'rgb(var(--c-ink-400) / <alpha-value>)',
         },
       },
       fontFamily: {
