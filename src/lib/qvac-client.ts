@@ -30,6 +30,10 @@ export interface SystemSpecs {
   platform: string;
 }
 
+// Module-level active-model state (mirrors the Electron main process)
+let activeModelId: string | null = null;
+let activeMode: 'local' | 'p2p' = 'local';
+
 export const getSystemSpecs = async (): Promise<SystemSpecs | null> => {
   if (window.electron && window.electron.ipcRenderer) {
     return await window.electron.ipcRenderer.invoke('get-system-specs');
@@ -315,6 +319,122 @@ export const qvacChat = async (message: string, modality: 'text' | 'image' | 'tr
     thought: data.thought || 'Inference successful',
     text: data.content
   };
+};
+
+// ── Local Inference Server (Mode A) ─────────────────────────────────────────
+// Exposes the loaded QVAC model over OpenAI-/Anthropic-compatible HTTP so that
+// external tools (Cursor, Antigravity, Continue, Cline, Zed, Claude Code) can
+// consume it. See docs/architecture/LOCAL_MODEL_SERVER.md.
+
+export interface LocalServerConfig {
+  port: number;
+  host: '127.0.0.1' | '0.0.0.0';
+  apiKey: string;
+  requireApiKey: boolean;
+  corsAllowlist: boolean;
+}
+
+export interface LocalServerStatus {
+  running: boolean;
+  url: string;              // reachable base URL, e.g. http://127.0.0.1:5230
+  config: LocalServerConfig;
+  tunnelUrl: string | null; // public HTTPS URL when a tunnel is active
+  requestsServed: number;
+  loadedModelId: string | null;
+  origin: 'local' | 'p2p' | null;
+}
+
+export interface ServerLogLine {
+  ts: number;
+  level: 'info' | 'ok' | 'req' | 'warn' | 'error';
+  method?: string;
+  message: string;
+}
+
+const DEFAULT_SERVER_CONFIG: LocalServerConfig = {
+  port: 5230,
+  host: '127.0.0.1',
+  apiKey: 'qvac-sk-local',
+  requireApiKey: true,
+  corsAllowlist: true,
+};
+
+// Browser/dev fallback state so the Developer tab renders without Electron
+let _mockServer: LocalServerStatus = {
+  running: false,
+  url: 'http://127.0.0.1:5230',
+  config: { ...DEFAULT_SERVER_CONFIG },
+  tunnelUrl: null,
+  requestsServed: 0,
+  loadedModelId: null,
+  origin: null,
+};
+
+const hasIPC = () => !!(window.electron && window.electron.ipcRenderer);
+
+export const getLocalServerStatus = async (): Promise<LocalServerStatus> => {
+  if (hasIPC()) return await window.electron.ipcRenderer.invoke('local-server-status');
+  return { ..._mockServer, loadedModelId: activeModelId, origin: activeModelId ? activeMode : null };
+};
+
+export const startLocalServer = async (config?: Partial<LocalServerConfig>): Promise<LocalServerStatus> => {
+  if (hasIPC()) return await window.electron.ipcRenderer.invoke('local-server-start', config ?? {});
+  _mockServer = {
+    ..._mockServer,
+    running: true,
+    config: { ..._mockServer.config, ...config },
+    loadedModelId: activeModelId,
+    origin: activeModelId ? activeMode : 'local',
+  };
+  return _mockServer;
+};
+
+export const stopLocalServer = async (): Promise<LocalServerStatus> => {
+  if (hasIPC()) return await window.electron.ipcRenderer.invoke('local-server-stop');
+  _mockServer = { ..._mockServer, running: false, tunnelUrl: null };
+  return _mockServer;
+};
+
+export const updateLocalServerConfig = async (config: Partial<LocalServerConfig>): Promise<LocalServerStatus> => {
+  if (hasIPC()) return await window.electron.ipcRenderer.invoke('local-server-config', config);
+  const host = config.host ?? _mockServer.config.host;
+  const port = config.port ?? _mockServer.config.port;
+  const lanIp = '192.168.1.24';
+  _mockServer = {
+    ..._mockServer,
+    config: { ..._mockServer.config, ...config },
+    url: `http://${host === '0.0.0.0' ? lanIp : '127.0.0.1'}:${port}`,
+  };
+  return _mockServer;
+};
+
+export const startServerTunnel = async (): Promise<{ tunnelUrl: string }> => {
+  if (hasIPC()) return await window.electron.ipcRenderer.invoke('local-server-tunnel-start');
+  await new Promise(r => setTimeout(r, 900));
+  const url = 'https://intents-q7x2.trycloudflare.com/v1';
+  _mockServer = { ..._mockServer, tunnelUrl: url };
+  return { tunnelUrl: url };
+};
+
+export const stopServerTunnel = async (): Promise<{ success: boolean }> => {
+  if (hasIPC()) return await window.electron.ipcRenderer.invoke('local-server-tunnel-stop');
+  _mockServer = { ..._mockServer, tunnelUrl: null };
+  return { success: true };
+};
+
+export const regenerateServerApiKey = async (): Promise<{ apiKey: string }> => {
+  if (hasIPC()) return await window.electron.ipcRenderer.invoke('local-server-regen-key');
+  const key = 'qvac-sk-' + Math.random().toString(16).slice(2, 6) + '…' + Math.random().toString(16).slice(2, 6);
+  _mockServer = { ..._mockServer, config: { ..._mockServer.config, apiKey: key } };
+  return { apiKey: key };
+};
+
+export const onLocalServerLog = (callback: (line: ServerLogLine) => void) => {
+  if (hasIPC()) {
+    window.electron.ipcRenderer.on('local-server-log', (_e: any, line: ServerLogLine) => callback(line));
+    return () => window.electron.ipcRenderer.removeAllListeners('local-server-log');
+  }
+  return () => {};
 };
 
 // ── Dynamic Modality & Hardware Routing ─────────────────────────────────────
