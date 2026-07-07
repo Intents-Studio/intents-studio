@@ -133,10 +133,13 @@ site in `web/`, brand tokens shared with the app, OS-detected downloads sourced 
 
 ## Suggested phasing
 
-**Phase 1 — Make the local model usable & safe** (unblocks everything)
-Preflight RAM/health card (Models + Developer) · streaming + markdown/code in Chat · stop button · model selector in composer.
+**Phase 1 — Make the local model usable & safe** ✅ shipped (unblocks everything)
+- `PreflightCard` (`src/components/PreflightCard.tsx`) — free-RAM/model-size check, wired into Models (replacing the old misleading total-RAM check) and Developer.
+- `ChatFeed` rebuilt: live token streaming (`qvac-token`/`qvac-thinking`/`qvac-stream-done`), markdown + copyable code blocks, auto-expanding reasoning panel, stop button, auto-grow composer, quick-prompt empty state, active-model header.
+- Fixed a real bug in the process: `qvacChat` was called with 3 args, silently dropping the real modality.
+- Not yet done from Phase 1 scope: the composer's model "selector" is read-only (links to Models to switch) — no in-chat model switching yet, since the backend doesn't support per-message model selection.
 
-**Phase 2 — Chat becomes Claude-grade**
+**Phase 2 — Chat becomes Claude-grade** (next up)
 Conversation history rail + persistence · message actions (copy/regenerate/edit) · live reasoning panel · tool-cards on `ip-card` · composer upgrades.
 
 **Phase 3 — Settings + Appearance**
