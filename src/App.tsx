@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import Sidebar from './components/Sidebar';
 import { CommandPalette } from './components/CommandPalette';
+import { DownloadTray } from './components/DownloadTray';
 import { ChatFeed } from './features/chat/ChatFeed';
 import { SolversDashboard } from './features/solvers/SolversDashboard';
 import { ProfileDashboard } from './features/profile/ProfileDashboard';
@@ -44,6 +45,7 @@ const App: React.FC = () => {
           </Routes>
         </main>
         <CommandPalette />
+        <DownloadTray />
       </div>
     </Router>
   );
