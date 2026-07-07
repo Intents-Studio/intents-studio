@@ -8,8 +8,10 @@ import {
   getLocalServerStatus, startLocalServer, stopLocalServer, updateLocalServerConfig,
   startServerTunnel, stopServerTunnel, regenerateServerApiKey, onLocalServerLog,
   getModelRegistryList, loadQvacModel, unloadQvacModel, onModelDownloadProgress,
-  type LocalServerStatus, type ServerLogLine, type ModelRegistryEntry,
+  getSystemSpecs,
+  type LocalServerStatus, type ServerLogLine, type ModelRegistryEntry, type SystemSpecs,
 } from '@/lib/qvac-client';
+import { PreflightCard } from '@/components/PreflightCard';
 
 type EpTab = 'openai' | 'anthropic' | 'native';
 
@@ -58,6 +60,7 @@ export const DeveloperDashboard: React.FC = () => {
   const [modelQuery, setModelQuery] = useState('');
   const [loadingModelId, setLoadingModelId] = useState<string | null>(null);
   const [loadPct, setLoadPct] = useState(0);
+  const [systemSpecs, setSystemSpecs] = useState<SystemSpecs | null>(null);
 
   const refresh = useCallback(async () => {
     setStatus(await getLocalServerStatus());
@@ -66,6 +69,7 @@ export const DeveloperDashboard: React.FC = () => {
   useEffect(() => {
     refresh().catch(console.error);
     getModelRegistryList().then(setModels).catch(console.error);
+    getSystemSpecs().then(setSystemSpecs).catch(console.error);
     const unsubLog = onLocalServerLog((line) => setLog(prev => [...prev.slice(-80), line]));
     const unsubProg = onModelDownloadProgress((p) => setLoadPct(p.percentage));
     return () => { unsubLog(); unsubProg(); };
@@ -276,6 +280,12 @@ export const DeveloperDashboard: React.FC = () => {
                     </div>
                   ))}
                 </div>
+                <PreflightCard
+                  systemSpecs={systemSpecs}
+                  modelSizeBytes={models.find(m => m.modelId === status.loadedModelId)?.expectedSize}
+                  compact
+                  className="mt-3"
+                />
               </div>
             </div>
 
