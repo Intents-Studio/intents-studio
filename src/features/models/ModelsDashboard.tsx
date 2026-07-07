@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import {
-  Brain, Download, Cpu, HardDrive, Trash2, Network, Pause,
+  Brain, Download, HardDrive, Trash2, Pause,
   X, Loader2, CheckCircle2, AlertTriangle, RefreshCw, StopCircle
 } from 'lucide-react';
 import {
@@ -9,6 +9,7 @@ import {
   onDownloadRegistered, getModelRegistryList
 } from '@/lib/qvac-client';
 import type { SystemSpecs, ModelRegistryEntry } from '@/lib/qvac-client';
+import { PreflightCard } from '@/components/PreflightCard';
 
 interface DownloadProgress {
   percentage: number;
@@ -221,11 +222,11 @@ export const ModelsDashboard: React.FC = () => {
                 </div>
               ))}
             </div>
-            {ramGB < 8 && (
-              <p className="mt-3 text-yellow-400 text-sm flex items-center gap-2">
-                <AlertTriangle size={14} /> Low RAM — small quantised models recommended (≤ 2GB)
-              </p>
-            )}
+            <PreflightCard
+              systemSpecs={systemSpecs}
+              modelSizeBytes={isLoading ? registryModels.find(m => m.modelId === isLoading)?.expectedSize : undefined}
+              className="mt-3.5"
+            />
           </div>
         )}
 
