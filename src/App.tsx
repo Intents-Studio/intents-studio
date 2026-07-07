@@ -10,9 +10,6 @@ import { SettingsDashboard } from './features/settings/SettingsDashboard';
 import { MarketplaceDashboard } from './features/marketplace/MarketplaceDashboard';
 import { DeveloperDashboard } from './features/developer/DeveloperDashboard';
 
-// Feature placeholders
-const History = () => <div className="p-8 text-white"><h1 className="text-3xl font-bold">History</h1><p>Past intents and transactions.</p></div>;
-
 const App: React.FC = () => {
   return (
     <Router>
@@ -26,7 +23,8 @@ const App: React.FC = () => {
             <Route path="/models" element={<ModelsDashboard />} />
             <Route path="/marketplace" element={<MarketplaceDashboard />} />
             <Route path="/developer" element={<DeveloperDashboard />} />
-            <Route path="/history" element={<History />} />
+            {/* Conversation history now lives in the Chat rail */}
+            <Route path="/history" element={<Navigate to="/trade" replace />} />
             <Route path="/profile" element={<ProfileDashboard />} />
             <Route path="/settings" element={<SettingsDashboard />} />
           </Routes>
