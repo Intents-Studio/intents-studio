@@ -21,7 +21,7 @@ Every page now uses the `.ip-*` primitives and `ink`/`brand` tokens — zero raw
 | Page | File | Status |
 |---|---|---|
 | **Chat** | `features/chat/ChatFeed.tsx` | done — Track B |
-| **Models** | `features/models/ModelsDashboard.tsx` | ✅ re-themed, responsive; per-model config + download queue still open (Track C) |
+| **Models** | `features/models/ModelsDashboard.tsx` | ✅ re-themed, responsive, per-model load config (Track C) |
 | **Marketplace** | `features/marketplace/MarketplaceDashboard.tsx` | ✅ re-themed (cyan folded into brand2/blue), responsive |
 | **Solvers** | `features/solvers/SolversDashboard.tsx` | ✅ re-themed, table wrapped in `overflow-x-auto` for narrow windows |
 | **Profile** | `features/profile/ProfileDashboard.tsx` | ✅ re-themed, responsive |
@@ -63,20 +63,20 @@ Today `ChatFeed.tsx` is a single `useState` array with plain-text bubbles, no st
 
 LM Studio's strengths we don't have yet, mapped to our stack:
 
-| LM Studio capability | Our plan |
+| LM Studio capability | Status |
 |---|---|
-| In-app **chat with the loaded model** | Track B (already the point of the app) |
-| **Per-model load config** (context length, GPU offload, threads, KV cache) | Add a config panel to Models + pass through `loadModel` `modelConfig` |
-| **Generation params** (temp, top_p, top_k, repeat penalty, max tokens, seed, stop) | Per-conversation params UI → already mapped to QVAC `generationParams` in the server |
-| **Download manager** (queue, pause/resume/cancel, progress) | `ModelsDashboard` already has pause/resume/cancel — add a global downloads tray + speed/ETA |
-| **Structured output / JSON schema** | Expose in composer + server (`response_format`) |
-| **Embeddings playground** | New mini-tab hitting `/v1/embeddings` (server already routes it) |
-| **Server logs + reachable-at panel** | Shipped in the Developer tab; add request inspector (headers, body, tokens) |
-| **Just-in-time model load** | Server does basic JIT; add mid-session swap + LRU (see Mode B doc) |
-| **Prompt presets / templates** | Track B system-prompt presets |
-| **`qvac doctor`-style health** | Preflight panel: free RAM vs model size, Vulkan/GPU status, disk space (surfaces the >4 GB-RAM gotcha *before* a load hangs) |
+| In-app **chat with the loaded model** | ✅ Track B |
+| **Per-model load config** (context length, GPU offload, device) | ✅ `src/lib/modelConfigs.ts` + gear panel per model row in `ModelsDashboard`, threaded through `loadModel`'s `modelConfig` |
+| **Generation params** (temp, top_p, top_k, seed, penalties) | ✅ mapped 1:1 onto QVAC's `generationParams` in the server for both OpenAI and Anthropic endpoints |
+| **Download manager** (queue, pause/resume/cancel, progress) | `ModelsDashboard` has pause/resume/cancel; ✅ global `DownloadTray` shows progress from any page. Not done: speed/ETA |
+| **Structured output / JSON schema** | ✅ `response_format` passes straight through to QVAC's `responseFormat` (server-side only — not yet exposed in the Chat composer) |
+| **Embeddings playground** | ✅ real `/v1/embeddings` (via `sdk.embed()`, its own model-residency cache so it never evicts the active chat model) + a playground panel in the Developer tab |
+| **Server logs + reachable-at panel** | Shipped in the Developer tab; request inspector (full headers/body per call) still not done |
+| **Just-in-time model load** | Server does basic JIT; mid-session swap + LRU still open (see Mode B doc) |
+| **Prompt presets / templates** | Track B system-prompt presets — not done |
+| **`qvac doctor`-style health** | ✅ `PreflightCard` (Phase 1) |
 
-**Highest-leverage first:** a **preflight/health card** on the Models + Developer pages that checks free RAM against the selected model and warns *before* loading — this directly prevents the silent Bare-worker hang documented in `LOCAL_MODEL_SERVER.md` §0.
+**Not done from this track:** request inspector, download speed/ETA, structured-output exposed in the Chat UI itself (currently server-only, reachable via curl/external tools).
 
 ---
 
@@ -156,8 +156,13 @@ site in `web/`, brand tokens shared with the app, OS-detected downloads sourced 
 - **Command palette** (`src/components/CommandPalette.tsx`, Ctrl/Cmd+K) built directly on `cmdk`'s primitive + `ip-*` tokens (the shadcn `ui/command.tsx` wrapper depends on undefined CSS variables and would render unstyled). Commands: navigate anywhere, new chat, start/stop local server, switch theme.
 - Not done: per-model & generation params (needs Models-tab work, deferred to Phase 4). Models/Marketplace/Solvers/Profile have since been migrated onto the ink/brand system too (Track A) — light theme now genuinely applies app-wide.
 
-**Phase 4 — LM-Studio parity extras**
-Embeddings playground · structured output · request inspector · download tray · per-model load config.
+**Phase 4 — LM-Studio parity extras** ✅ mostly shipped
+- Server: `response_format` (structured output) pass-through + full generation params (top_p/top_k/seed/penalties) for both OpenAI and Anthropic endpoints.
+- Real `/v1/embeddings` (`sdk.embed()`, own model-residency cache independent of the active chat model) + an Embeddings Playground panel in the Developer tab (`testLocalEmbeddings` in `qvac-client.ts`).
+- Per-model load config (`src/lib/modelConfigs.ts`) — Context Size / GPU Layers / Device, persisted per model, gear panel on each Models row.
+- Global `DownloadTray` (`src/components/DownloadTray.tsx`) — cross-page download visibility, mounted at the App shell root.
+- Also fixed the same deprecated `modelType: 'llm'` → `'llamacpp-completion'` alias in `electron/main.js`'s main load-model path (only the local-server's JIT loader had gotten this fix before).
+- Not done: request inspector, download speed/ETA, structured-output/generation-params exposed in the Chat composer itself (server-side only for now).
 
 **Phase 5 — Mode B**
 Models/Marketplace/Solvers/Profile theme rollout ✅ done (Track A, ahead of schedule). Remaining: headless `qvac serve` (Mode B doc).
