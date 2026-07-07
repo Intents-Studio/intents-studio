@@ -1,0 +1,157 @@
+# Product Roadmap — Toward a Claude-grade, LM-Studio-class local agent
+
+> Where we're going next. Three tracks: **(A)** roll the new design system across every page,
+> **(B)** rebuild the chat into a Claude-grade agent surface, **(C)** reach LM-Studio-class local-model UX —
+> plus a real **Settings** system to back it all. Grounded in the current code
+> (`src/features/*`, `electron/local-server/`, `src/lib/qvac-client.ts`).
+
+## Where we are (shipped)
+- **Design system:** ink-blue + purple/blue brand tokens and an `.ip-*` component layer (`src/index.css`), Tailwind `brand`/`ink` palettes (`tailwind.config.js`).
+- **Developer / Local Server tab:** OpenAI-/Anthropic-compatible server (`electron/local-server/server.js`) with a model picker, tunnel, and log — see [`LOCAL_MODEL_SERVER.md`](./LOCAL_MODEL_SERVER.md).
+- **Sidebar** rebuilt to the new identity; legacy orange accent swept to brand purple app-wide.
+
+The design tokens exist but **only the Developer tab and Sidebar fully use them**. Every other page is still hand-rolled `gray-*` markup that was only color-swept. That's the first track.
+
+---
+
+## Track A — Roll the design system across every page
+
+Adopt the `.ip-*` primitives (`ip-card`, `ip-btn*`, `ip-input`, `ip-chip`, `ip-pill`, `ip-switch`) and `ink`/`brand` tokens so the app reads as one system. Per-page work:
+
+| Page | File | Upgrade |
+|---|---|---|
+| **Chat** | `features/chat/ChatFeed.tsx` | full rebuild — see Track B |
+| **Models** | `features/models/ModelsDashboard.tsx` | reuse `ip-card`, add per-model config, group tabs → segmented control, download queue |
+| **Marketplace** | `features/marketplace/MarketplaceDashboard.tsx` | provider cards on `ip-card`, status chips, rating, price pills |
+| **Solvers** | `features/solvers/SolversDashboard.tsx` | route table → `ip-card` + tabular-nums, live status |
+| **Profile** | `features/profile/ProfileDashboard.tsx` | balances/portfolio cards, address chip, copy affordances |
+| **Settings** | `features/settings/SettingsDashboard.tsx` | rebuild into a real settings shell — see Track D |
+| **History** | placeholder in `App.tsx` | promote to a real conversation history view (ties into Track B) |
+
+**Shared shell work:** a consistent page header component (title + subtitle + actions), an empty-state component, a toast host (they already use `sonner`), and a global command palette (`cmdk` is already a dep) bound to `Ctrl/Cmd-K` for nav + "load model" + "start server".
+
+---
+
+## Track B — Chat → Claude-grade agent surface
+
+Today `ChatFeed.tsx` is a single `useState` array with plain-text bubbles, no streaming, a bare `<select>` + `<input>`, and no history. Target a Claude-desktop-class experience.
+
+### B1 — Rendering & streaming
+- **Markdown + syntax-highlighted code blocks** with a per-block **Copy** button (they already ship `react-markdown`; add a code renderer). Tables, lists, links, KaTeX optional.
+- **Token streaming** in the UI. The plumbing already exists — `electron/main.js` emits `qvac-token` / `qvac-thinking` / `qvac-stream-done`. Wire `ChatFeed` to append deltas live instead of awaiting the whole `qvacChat` result.
+- **Collapsible reasoning** ("thinking") block that fills from `qvac-thinking` as it streams — replace the static `<details>` with a live, auto-expanding-then-collapsing panel (Claude's "thinking" affordance).
+- **Tool-execution blocks** already exist conceptually — promote them to first-class cards with status stripes (running/paused/done), argument JSON, and result, styled on `ip-card`. Keep the WDK signature-gate flow.
+
+### B2 — Conversation UX
+- **Multi-conversation history**: a left rail of past chats, persisted (localStorage now, SQLite later), with rename/delete/pin. Wire the existing **History** route to this.
+- **Message actions** on hover: copy, **regenerate**, edit-and-resend, delete, thumbs up/down.
+- **Stop generation** button (the backend already exposes `cancel-inference` + `requestId` via `onInferenceStarted`).
+- **Composer upgrades**: multiline auto-grow textarea, `Enter` to send / `Shift+Enter` newline, slash-commands, `@`-mentions for models/tools, attachment button (images → multimodal later), token counter.
+- **Model + route selector** as a proper dropdown in the composer (local model name, or Auto/Local/P2P), showing the active model and tok/s live.
+- **Scroll affordances**: auto-scroll with a "jump to latest" pill, and streaming that doesn't fight manual scroll-up.
+
+### B3 — Agent depth
+- **System-prompt presets** ("DeFi analyst", "Coding", "General") selectable per conversation.
+- **Artifacts panel** (Claude-style) for long code/markdown the model produces — render beside the thread.
+- **Persistent chat history to the model** (multi-turn context) — currently each `qvacChat` call is stateless; pass prior turns.
+
+---
+
+## Track C — LM-Studio-class local-model UX
+
+LM Studio's strengths we don't have yet, mapped to our stack:
+
+| LM Studio capability | Our plan |
+|---|---|
+| In-app **chat with the loaded model** | Track B (already the point of the app) |
+| **Per-model load config** (context length, GPU offload, threads, KV cache) | Add a config panel to Models + pass through `loadModel` `modelConfig` |
+| **Generation params** (temp, top_p, top_k, repeat penalty, max tokens, seed, stop) | Per-conversation params UI → already mapped to QVAC `generationParams` in the server |
+| **Download manager** (queue, pause/resume/cancel, progress) | `ModelsDashboard` already has pause/resume/cancel — add a global downloads tray + speed/ETA |
+| **Structured output / JSON schema** | Expose in composer + server (`response_format`) |
+| **Embeddings playground** | New mini-tab hitting `/v1/embeddings` (server already routes it) |
+| **Server logs + reachable-at panel** | Shipped in the Developer tab; add request inspector (headers, body, tokens) |
+| **Just-in-time model load** | Server does basic JIT; add mid-session swap + LRU (see Mode B doc) |
+| **Prompt presets / templates** | Track B system-prompt presets |
+| **`qvac doctor`-style health** | Preflight panel: free RAM vs model size, Vulkan/GPU status, disk space (surfaces the >4 GB-RAM gotcha *before* a load hangs) |
+
+**Highest-leverage first:** a **preflight/health card** on the Models + Developer pages that checks free RAM against the selected model and warns *before* loading — this directly prevents the silent Bare-worker hang documented in `LOCAL_MODEL_SERVER.md` §0.
+
+---
+
+## Track D — Settings (build the real thing)
+
+`SettingsDashboard.tsx` today is **only** "reveal seed phrase." Rebuild it as a sectioned settings shell (left nav + panels), persisted via a typed store (`src/lib/appSettings.ts` already exists — grow it). Suggested sections & settings:
+
+**General**
+- Default landing page · Language (a `language-provider` already exists) · Startup: auto-start local server · Confirm-before-quit
+
+**Appearance**
+- Theme (Dark / Light / System — currently dark-only; a `theme-provider` + `next-themes` are already installed, so light mode is low-hanging) · Accent color · UI density (comfortable/compact) · Font size · Reduce motion
+
+**Models & Inference**
+- Default model · Models directory / cache location · Max resident models · Idle-unload TTL · Default GPU backend (Vulkan/CPU) · Default generation params (temp, top_p, max tokens, seed) · Default context length
+
+**Local Server** (mirror/link the Developer tab)
+- Default port · Bind address / "serve on local network" · API key management · CORS allowlist · Auto-start on launch · Tunnel provider (cloudflared/ngrok)
+
+**Chat**
+- Default system prompt / preset · Send on Enter vs Cmd+Enter · Stream tokens · Show reasoning by default · Persist history · Retention/auto-delete
+
+**Wallet & Security** (keep existing)
+- Reveal/backup seed (exists) · Auto-lock timeout · Require password to sign · Default network · Compute-payment budget caps (ties to P2P `FLOW_ARCHITECTURE.md` Phase 5)
+
+**Network / P2P**
+- Provider mode toggle · Deterministic seed · Firewall allow/deny keys · Default price/token
+
+**Privacy & Data**
+- Telemetry off by default · Clear cache / conversations · Export data
+
+**Advanced / Developer**
+- Log level (`QVAC_LOG_LEVEL`) · Show dev logs · Reset to defaults · Open config folder
+
+**Keyboard shortcuts** — a bindable list (`Ctrl/Cmd-K` palette, new chat, stop, toggle server, focus composer).
+
+---
+
+## Appearance polish (cross-cutting)
+- **Light theme** — tokens are already CSS variables; add a light token set + wire the installed `theme-provider`/`next-themes` and a Settings toggle.
+- **Motion**: subtle page/route transitions (framer-motion is a dep), streaming caret, skeleton loaders on cards.
+- **Empty & error states** with real copy and a primary action (never a blank panel).
+- **Focus/keyboard**: visible focus rings (tokens exist), full keyboard nav, command palette.
+- **Iconography & spacing** consistency via the shared header/card primitives.
+
+---
+
+## Track E — Public landing page (marketing web app)
+
+A **separate** static marketing site where visitors **download the desktop app** and preview the **coming
+mobile app**. Not part of the Electron app. Full plan in [`LANDING_PAGE.md`](./LANDING_PAGE.md): Astro static
+site in `web/`, brand tokens shared with the app, OS-detected downloads sourced from GitHub Releases
+(electron-builder installers), and a mobile "coming soon" waitlist. Details/copy/assets TBD.
+
+---
+
+## Suggested phasing
+
+**Phase 1 — Make the local model usable & safe** (unblocks everything)
+Preflight RAM/health card (Models + Developer) · streaming + markdown/code in Chat · stop button · model selector in composer.
+
+**Phase 2 — Chat becomes Claude-grade**
+Conversation history rail + persistence · message actions (copy/regenerate/edit) · live reasoning panel · tool-cards on `ip-card` · composer upgrades.
+
+**Phase 3 — Settings + Appearance**
+Settings shell with the sections above · light theme · command palette · per-model & generation params wired end-to-end.
+
+**Phase 4 — LM-Studio parity extras**
+Embeddings playground · structured output · request inspector · download tray · per-model load config.
+
+**Phase 5 — Rest-of-app theme rollout & Mode B**
+Models/Marketplace/Solvers/Profile on `.ip-*` · headless `qvac serve` (Mode B doc).
+
+---
+
+## Definition of done (per track)
+- **A:** every page uses `ip-card`/`ink`/`brand`; zero raw `gray-*`/legacy accents; one shared page header.
+- **B:** streams tokens, renders markdown+code, has history + message actions + stop; feels like Claude desktop.
+- **C:** can load, configure, and chat with a local model, with a preflight that prevents the RAM-hang.
+- **D:** Settings persists real preferences that actually change app behavior (theme, default model, server autostart).
