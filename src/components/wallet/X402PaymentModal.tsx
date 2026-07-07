@@ -45,11 +45,11 @@ export const X402PaymentModal: React.FC<X402PaymentModalProps> = ({ isOpen, onCl
   return (
     <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 backdrop-blur-sm p-4">
       <div className="bg-gray-900 border border-gray-800 rounded-2xl w-full max-w-md overflow-hidden shadow-2xl relative">
-        <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-orange-500 via-cyan-500 to-purple-500" />
+        <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-purple-500 via-cyan-500 to-purple-500" />
         
         <div className="p-6 border-b border-gray-800 flex justify-between items-center bg-gray-950">
           <div className="flex items-center gap-3">
-            <div className="bg-orange-500/10 p-2 rounded-lg text-orange-400">
+            <div className="bg-purple-500/10 p-2 rounded-lg text-purple-400">
               <Lock size={24} />
             </div>
             <h2 className="text-xl font-bold text-white">402 Payment Required</h2>

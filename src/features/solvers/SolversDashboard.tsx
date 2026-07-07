@@ -47,7 +47,7 @@ export const SolversDashboard: React.FC = () => {
               <td className="p-4 font-mono">$5,000</td>
               <td className="p-4 text-yellow-500">Pending Execution</td>
               <td className="p-4">
-                <button className="bg-orange-500 hover:bg-orange-600 text-sm px-4 py-2 rounded-lg font-bold">Execute via MCP</button>
+                <button className="bg-purple-500 hover:bg-purple-600 text-sm px-4 py-2 rounded-lg font-bold">Execute via MCP</button>
               </td>
             </tr>
             <tr className="hover:bg-gray-800/50 transition-colors">

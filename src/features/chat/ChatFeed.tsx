@@ -199,7 +199,7 @@ export const ChatFeed: React.FC = () => {
       <div className="flex-1 overflow-y-auto p-8 space-y-6">
         {messages.map(msg => (
           <div key={msg.id} className={`flex ${msg.sender === 'user' ? 'justify-end' : 'justify-start'}`}>
-            <div className={`max-w-2xl rounded-2xl p-4 ${msg.sender === 'user' ? 'bg-orange-600 text-white' : 'bg-gray-800 border border-gray-700'}`}>
+            <div className={`max-w-2xl rounded-2xl p-4 ${msg.sender === 'user' ? 'bg-purple-600 text-white' : 'bg-gray-800 border border-gray-700'}`}>
               
               {/* Claude Code Style Thought Renderer */}
               {msg.thought && (
@@ -250,7 +250,7 @@ export const ChatFeed: React.FC = () => {
           <select 
             value={routingPolicy}
             onChange={(e) => setRoutingPolicy(e.target.value as 'auto' | 'local' | 'p2p')}
-            className="bg-gray-800 text-white px-4 py-4 rounded-xl border border-gray-700 focus:outline-none focus:border-orange-500 cursor-pointer"
+            className="bg-gray-800 text-white px-4 py-4 rounded-xl border border-gray-700 focus:outline-none focus:border-purple-500 cursor-pointer"
           >
             <option value="auto">Auto (Hardware Aware)</option>
             <option value="local">Force Local Hardware</option>
@@ -262,11 +262,11 @@ export const ChatFeed: React.FC = () => {
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && handleSend()}
             placeholder="E.g. Swap 50 USDT to BCH..."
-            className="flex-1 bg-gray-800 text-white px-6 py-4 rounded-xl border border-gray-700 focus:outline-none focus:border-orange-500 transition-colors"
+            className="flex-1 bg-gray-800 text-white px-6 py-4 rounded-xl border border-gray-700 focus:outline-none focus:border-purple-500 transition-colors"
           />
           <button 
             onClick={handleSend}
-            className="bg-orange-500 hover:bg-orange-600 px-8 py-4 rounded-xl font-bold transition-colors"
+            className="bg-purple-500 hover:bg-purple-600 px-8 py-4 rounded-xl font-bold transition-colors"
           >
             Send
           </button>

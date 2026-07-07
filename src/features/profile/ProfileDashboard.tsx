@@ -52,7 +52,7 @@ export const ProfileDashboard: React.FC = () => {
             <div className="max-w-4xl mx-auto">
                 <div className="flex items-center justify-between mb-8">
                     <h1 className="text-3xl font-bold flex items-center gap-3">
-                        <Wallet className="text-orange-500" size={32} />
+                        <Wallet className="text-purple-500" size={32} />
                         Wallet Profile
                     </h1>
                     <button 
@@ -97,13 +97,13 @@ export const ProfileDashboard: React.FC = () => {
                         <div className="flex bg-gray-800 rounded-lg p-1">
                             <button 
                                 onClick={() => setBchNetwork('mainnet')}
-                                className={`px-4 py-1.5 rounded-md text-sm font-bold transition-colors ${bchNetwork === 'mainnet' ? 'bg-orange-500 text-white' : 'text-gray-400 hover:text-gray-200'}`}
+                                className={`px-4 py-1.5 rounded-md text-sm font-bold transition-colors ${bchNetwork === 'mainnet' ? 'bg-purple-500 text-white' : 'text-gray-400 hover:text-gray-200'}`}
                             >
                                 Mainnet
                             </button>
                             <button 
                                 onClick={() => setBchNetwork('chipnet')}
-                                className={`px-4 py-1.5 rounded-md text-sm font-bold transition-colors ${bchNetwork === 'chipnet' ? 'bg-orange-500 text-white' : 'text-gray-400 hover:text-gray-200'}`}
+                                className={`px-4 py-1.5 rounded-md text-sm font-bold transition-colors ${bchNetwork === 'chipnet' ? 'bg-purple-500 text-white' : 'text-gray-400 hover:text-gray-200'}`}
                             >
                                 Chipnet
                             </button>
@@ -138,8 +138,8 @@ export const ProfileDashboard: React.FC = () => {
                     </div>
                 </div>
                 
-                <div className="bg-orange-900/10 border border-orange-500/20 rounded-2xl p-6">
-                    <h3 className="text-orange-500 font-bold mb-2 flex items-center gap-2">
+                <div className="bg-purple-900/10 border border-purple-500/20 rounded-2xl p-6">
+                    <h3 className="text-purple-500 font-bold mb-2 flex items-center gap-2">
                         <AlertCircle size={18} />
                         Local Storage Note
                     </h3>

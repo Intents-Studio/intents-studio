@@ -99,7 +99,7 @@ export const WalletModals: React.FC<WalletModalsProps> = ({ isOpen, onClose }) =
         <div className="p-8">
           {/* Header */}
           <div className="flex justify-center mb-6">
-            <div className="w-16 h-16 bg-orange-600/20 rounded-2xl flex items-center justify-center text-orange-500">
+            <div className="w-16 h-16 bg-purple-600/20 rounded-2xl flex items-center justify-center text-purple-500">
               {modalState === 'unlock' ? <Lock size={32} /> : <Key size={32} />}
             </div>
           </div>
@@ -132,7 +132,7 @@ export const WalletModals: React.FC<WalletModalsProps> = ({ isOpen, onClose }) =
                 onClick={handleCreateStep1}
                 className="w-full flex items-center gap-4 p-4 bg-gray-800 hover:bg-gray-700 border border-gray-700 rounded-xl transition-colors text-left"
               >
-                <div className="bg-orange-600/20 p-2 rounded-lg text-orange-500">
+                <div className="bg-purple-600/20 p-2 rounded-lg text-purple-500">
                   <Plus size={24} />
                 </div>
                 <div>
@@ -165,13 +165,13 @@ export const WalletModals: React.FC<WalletModalsProps> = ({ isOpen, onClose }) =
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && handleUnlock()}
-                  className="w-full bg-gray-950 border border-gray-700 rounded-lg px-4 py-3 text-white focus:outline-none focus:border-orange-500 transition-colors"
+                  className="w-full bg-gray-950 border border-gray-700 rounded-lg px-4 py-3 text-white focus:outline-none focus:border-purple-500 transition-colors"
                   placeholder="Enter your encryption password"
                 />
               </div>
               <button
                 onClick={handleUnlock}
-                className="w-full bg-orange-600 hover:bg-orange-500 text-white font-bold py-3 rounded-lg transition-colors"
+                className="w-full bg-purple-600 hover:bg-purple-500 text-white font-bold py-3 rounded-lg transition-colors"
               >
                 Unlock Wallet
               </button>
@@ -196,7 +196,7 @@ export const WalletModals: React.FC<WalletModalsProps> = ({ isOpen, onClose }) =
                 <textarea
                   value={seedPhrase}
                   onChange={(e) => setSeedPhrase(e.target.value)}
-                  className="w-full bg-gray-950 border border-gray-700 rounded-lg px-4 py-3 text-white focus:outline-none focus:border-orange-500 transition-colors resize-none h-24"
+                  className="w-full bg-gray-950 border border-gray-700 rounded-lg px-4 py-3 text-white focus:outline-none focus:border-purple-500 transition-colors resize-none h-24"
                   placeholder="apple logic network..."
                 />
               </div>
@@ -206,7 +206,7 @@ export const WalletModals: React.FC<WalletModalsProps> = ({ isOpen, onClose }) =
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="w-full bg-gray-950 border border-gray-700 rounded-lg px-4 py-3 text-white focus:outline-none focus:border-orange-500 transition-colors"
+                  className="w-full bg-gray-950 border border-gray-700 rounded-lg px-4 py-3 text-white focus:outline-none focus:border-purple-500 transition-colors"
                   placeholder="Create a strong password"
                 />
               </div>
@@ -247,13 +247,13 @@ export const WalletModals: React.FC<WalletModalsProps> = ({ isOpen, onClose }) =
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && handleCreateStep2()}
-                  className="w-full bg-gray-950 border border-gray-700 rounded-lg px-4 py-3 text-white focus:outline-none focus:border-orange-500 transition-colors"
+                  className="w-full bg-gray-950 border border-gray-700 rounded-lg px-4 py-3 text-white focus:outline-none focus:border-purple-500 transition-colors"
                   placeholder="Create a strong password"
                 />
               </div>
               <button
                 onClick={handleCreateStep2}
-                className="w-full bg-orange-600 hover:bg-orange-500 text-white font-bold py-3 rounded-lg transition-colors mt-2"
+                className="w-full bg-purple-600 hover:bg-purple-500 text-white font-bold py-3 rounded-lg transition-colors mt-2"
               >
                 Encrypt & Save Wallet
               </button>

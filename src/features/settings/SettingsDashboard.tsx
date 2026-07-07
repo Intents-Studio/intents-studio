@@ -44,7 +44,7 @@ export const SettingsDashboard: React.FC = () => {
         {/* Security Section */}
         <section className="bg-gray-900 border border-gray-800 rounded-2xl p-6">
           <div className="flex items-center gap-3 mb-6">
-            <div className="p-3 bg-orange-600/20 text-orange-500 rounded-xl">
+            <div className="p-3 bg-purple-600/20 text-purple-500 rounded-xl">
               <ShieldAlert size={24} />
             </div>
             <div>
@@ -60,7 +60,7 @@ export const SettingsDashboard: React.FC = () => {
             </div>
           ) : revealedSeed ? (
             <div className="space-y-4">
-              <div className="bg-gray-950 p-6 rounded-xl border border-orange-500/30 relative group">
+              <div className="bg-gray-950 p-6 rounded-xl border border-purple-500/30 relative group">
                 <p className="font-mono text-lg text-white text-center leading-relaxed">
                   {revealedSeed}
                 </p>
@@ -75,7 +75,7 @@ export const SettingsDashboard: React.FC = () => {
                 </div>
               </div>
               <div className="flex justify-between items-center">
-                <p className="text-sm text-orange-500 flex items-center gap-2">
+                <p className="text-sm text-purple-500 flex items-center gap-2">
                   <ShieldAlert size={16} />
                   Never share this phrase with anyone!
                 </p>
@@ -97,11 +97,11 @@ export const SettingsDashboard: React.FC = () => {
                   onChange={(e) => setPassword(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && handleReveal()}
                   placeholder="Encryption password..."
-                  className="flex-1 bg-gray-950 border border-gray-800 rounded-lg px-4 py-2 focus:outline-none focus:border-orange-500 transition-colors"
+                  className="flex-1 bg-gray-950 border border-gray-800 rounded-lg px-4 py-2 focus:outline-none focus:border-purple-500 transition-colors"
                 />
                 <button 
                   onClick={handleReveal}
-                  className="px-6 py-2 bg-orange-600 hover:bg-orange-500 font-bold rounded-lg transition-colors flex items-center gap-2"
+                  className="px-6 py-2 bg-purple-600 hover:bg-purple-500 font-bold rounded-lg transition-colors flex items-center gap-2"
                 >
                   <Eye size={18} />
                   Reveal
