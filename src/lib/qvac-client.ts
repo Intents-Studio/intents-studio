@@ -298,7 +298,34 @@ export const onInferenceStarted = (
   return () => {};
 };
 
+// Fires per content token as the model streams a response
+export const onQvacToken = (callback: (text: string) => void) => {
+  if (window.electron && window.electron.ipcRenderer) {
+    window.electron.ipcRenderer.on('qvac-token', (_event: any, text: string) => callback(text));
+    return () => window.electron.ipcRenderer.removeAllListeners('qvac-token');
+  }
+  return () => {};
+};
 
+// Fires per reasoning/"thinking" token (Qwen3-style <think> blocks)
+export const onQvacThinking = (callback: (text: string) => void) => {
+  if (window.electron && window.electron.ipcRenderer) {
+    window.electron.ipcRenderer.on('qvac-thinking', (_event: any, text: string) => callback(text));
+    return () => window.electron.ipcRenderer.removeAllListeners('qvac-thinking');
+  }
+  return () => {};
+};
+
+// Fires once when the stream ends — { stats } on success or { error }
+export const onQvacStreamDone = (
+  callback: (data: { stats?: any; error?: string }) => void
+) => {
+  if (window.electron && window.electron.ipcRenderer) {
+    window.electron.ipcRenderer.on('qvac-stream-done', (_event: any, data: any) => callback(data));
+    return () => window.electron.ipcRenderer.removeAllListeners('qvac-stream-done');
+  }
+  return () => {};
+};
 
 export const qvacChat = async (message: string, modality: 'text' | 'image' | 'translation' | 'voice' | 'embedding' = 'text'): Promise<{ thought: string; text: string; toolCall?: any }> => {
   if (window.electron && window.electron.ipcRenderer) {
