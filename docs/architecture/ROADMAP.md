@@ -14,21 +14,23 @@ The design tokens exist but **only the Developer tab and Sidebar fully use them*
 
 ---
 
-## Track A — Roll the design system across every page
+## Track A — Roll the design system across every page ✅ shipped
 
-Adopt the `.ip-*` primitives (`ip-card`, `ip-btn*`, `ip-input`, `ip-chip`, `ip-pill`, `ip-switch`) and `ink`/`brand` tokens so the app reads as one system. Per-page work:
+Every page now uses the `.ip-*` primitives and `ink`/`brand` tokens — zero raw `gray-*`/legacy-accent classes remain anywhere in `src/features/`.
 
-| Page | File | Upgrade |
+| Page | File | Status |
 |---|---|---|
-| **Chat** | `features/chat/ChatFeed.tsx` | full rebuild — see Track B |
-| **Models** | `features/models/ModelsDashboard.tsx` | reuse `ip-card`, add per-model config, group tabs → segmented control, download queue |
-| **Marketplace** | `features/marketplace/MarketplaceDashboard.tsx` | provider cards on `ip-card`, status chips, rating, price pills |
-| **Solvers** | `features/solvers/SolversDashboard.tsx` | route table → `ip-card` + tabular-nums, live status |
-| **Profile** | `features/profile/ProfileDashboard.tsx` | balances/portfolio cards, address chip, copy affordances |
-| **Settings** | `features/settings/SettingsDashboard.tsx` | rebuild into a real settings shell — see Track D |
-| **History** | placeholder in `App.tsx` | promote to a real conversation history view (ties into Track B) |
+| **Chat** | `features/chat/ChatFeed.tsx` | done — Track B |
+| **Models** | `features/models/ModelsDashboard.tsx` | ✅ re-themed, responsive; per-model config + download queue still open (Track C) |
+| **Marketplace** | `features/marketplace/MarketplaceDashboard.tsx` | ✅ re-themed (cyan folded into brand2/blue), responsive |
+| **Solvers** | `features/solvers/SolversDashboard.tsx` | ✅ re-themed, table wrapped in `overflow-x-auto` for narrow windows |
+| **Profile** | `features/profile/ProfileDashboard.tsx` | ✅ re-themed, responsive |
+| **Settings** | `features/settings/SettingsDashboard.tsx` | done — Track D |
+| **History** | now a redirect into the Chat rail | done — Track B |
 
-**Shared shell work:** a consistent page header component (title + subtitle + actions), an empty-state component, a toast host (they already use `sonner`), and a global command palette (`cmdk` is already a dep) bound to `Ctrl/Cmd-K` for nav + "load model" + "start server".
+**Shared shell — done:** `Sidebar.tsx` is now a responsive slide-in drawer below `lg` (fixed mobile top bar + hamburger + backdrop, unchanged static sidebar at `lg+`); `App.tsx`'s main area reserves space for it and gets `min-w-0` so wide content can't force horizontal page overflow; command palette shipped (Track D). **Not done:** a dedicated shared page-header component and empty-state component (each page still writes its own header markup — low-risk duplication, not a correctness issue).
+
+**Also fixed while doing this pass:** `text-ink-100/200/300` were used throughout Chat/Developer/Settings but were never defined in the Tailwind config (`ink` stopped at 400) — Tailwind silently drops unknown utilities rather than erroring, so those elements had no text color applied. Extended the ink scale to a complete 950→50 ramp in both themes.
 
 ---
 
@@ -152,18 +154,18 @@ site in `web/`, brand tokens shared with the app, OS-detected downloads sourced 
 - **Settings rebuilt** as a real sectioned shell (`src/features/settings/SettingsDashboard.tsx`) on the ink/brand system: Appearance (theme, real), Chat (send-on-enter/show-reasoning/stream-tokens, all actually wired into `ChatFeed`), Local Server (autostart + start/stop), Wallet & Security (existing seed-reveal, re-housed), Keyboard Shortcuts (real reference list). General/Models & Inference/Network & P2P/Privacy & Data/Advanced are explicit "Coming soon" cards — honest placeholders, not inert-looking controls.
 - **`src/lib/preferences.ts`** (new) — the settings store backing Chat/Local-Server prefs.
 - **Command palette** (`src/components/CommandPalette.tsx`, Ctrl/Cmd+K) built directly on `cmdk`'s primitive + `ip-*` tokens (the shadcn `ui/command.tsx` wrapper depends on undefined CSS variables and would render unstyled). Commands: navigate anywhere, new chat, start/stop local server, switch theme.
-- Not done: per-model & generation params (needs Models-tab work, deferred to Phase 4); light theme is honestly scoped to pages already on the ink/brand system (Chat, Developer, Settings, Sidebar) — Models/Marketplace/Solvers/Profile remain dark-only until Track A migrates them.
+- Not done: per-model & generation params (needs Models-tab work, deferred to Phase 4). Models/Marketplace/Solvers/Profile have since been migrated onto the ink/brand system too (Track A) — light theme now genuinely applies app-wide.
 
 **Phase 4 — LM-Studio parity extras**
 Embeddings playground · structured output · request inspector · download tray · per-model load config.
 
-**Phase 5 — Rest-of-app theme rollout & Mode B**
-Models/Marketplace/Solvers/Profile on `.ip-*` · headless `qvac serve` (Mode B doc).
+**Phase 5 — Mode B**
+Models/Marketplace/Solvers/Profile theme rollout ✅ done (Track A, ahead of schedule). Remaining: headless `qvac serve` (Mode B doc).
 
 ---
 
 ## Definition of done (per track)
-- **A:** every page uses `ip-card`/`ink`/`brand`; zero raw `gray-*`/legacy accents; one shared page header.
+- **A:** every page uses `ip-card`/`ink`/`brand`; zero raw `gray-*`/legacy accents ✅; app shell (sidebar, main content, all pages) degrades gracefully down to narrow windows ✅; one shared page header component (not done — each page still writes its own header markup).
 - **B:** streams tokens, renders markdown+code, has history + message actions + stop; feels like Claude desktop.
 - **C:** can load, configure, and chat with a local model, with a preflight that prevents the RAM-hang.
 - **D:** Settings persists real preferences that actually change app behavior (theme, default model, server autostart).
