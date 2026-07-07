@@ -14,7 +14,8 @@
     "preview": "vite preview",
     "desktop": "concurrently \"vite --port 5175 --strictPort\" \"wait-on tcp:5175 && cross-env VITE_DEV_SERVER_URL=http://localhost:5175 electron . --no-sandbox\"",
     "cli": "tsc -b && node ./dist/cli.js",
-    "server": "tsx src/server.ts"
+    "server": "tsx src/server.ts",
+    "serve": "node src/cli-serve.ts"
   },
   "dependencies": {
     "@aptos-labs/ts-sdk": "^5.2.0",
