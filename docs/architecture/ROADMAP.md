@@ -147,8 +147,12 @@ site in `web/`, brand tokens shared with the app, OS-detected downloads sourced 
 - Generation state is conversation-aware: streaming targets an explicitly captured conversation id (not live state), so switching threads mid-generation doesn't misdirect tokens; the composer shows a note instead of a Stop button when viewing an idle conversation while another one is generating.
 - Not done: artifacts panel (deferred — large enough to warrant its own pass), thumbs up/down has no backend to record it yet.
 
-**Phase 3 — Settings + Appearance**
-Settings shell with the sections above · light theme · command palette · per-model & generation params wired end-to-end.
+**Phase 3 — Settings + Appearance** ✅ shipped
+- **Real light theme**: `ink`/`brand`/`brand2` Tailwind colors converted to CSS-variable-backed RGB triples (`tailwind.config.js` + `src/index.css`), `darkMode: 'class'` wired to the (previously inert) `ThemeProvider`. Light ink scale inverts lightness while preserving each shade's semantic role; brand/brand2 shift one step darker at the low end for on-white legibility. Fixed 5 compound "accent-wash + light-text" JSX spots and several hardcoded (non-var) CSS classes (`.ip-chip-*`, `.ip-badge-blue`, `.ip-btn-ghost`, `.ip-switch`/`.ip-sw`) that wouldn't have re-themed otherwise.
+- **Settings rebuilt** as a real sectioned shell (`src/features/settings/SettingsDashboard.tsx`) on the ink/brand system: Appearance (theme, real), Chat (send-on-enter/show-reasoning/stream-tokens, all actually wired into `ChatFeed`), Local Server (autostart + start/stop), Wallet & Security (existing seed-reveal, re-housed), Keyboard Shortcuts (real reference list). General/Models & Inference/Network & P2P/Privacy & Data/Advanced are explicit "Coming soon" cards — honest placeholders, not inert-looking controls.
+- **`src/lib/preferences.ts`** (new) — the settings store backing Chat/Local-Server prefs.
+- **Command palette** (`src/components/CommandPalette.tsx`, Ctrl/Cmd+K) built directly on `cmdk`'s primitive + `ip-*` tokens (the shadcn `ui/command.tsx` wrapper depends on undefined CSS variables and would render unstyled). Commands: navigate anywhere, new chat, start/stop local server, switch theme.
+- Not done: per-model & generation params (needs Models-tab work, deferred to Phase 4); light theme is honestly scoped to pages already on the ink/brand system (Chat, Developer, Settings, Sidebar) — Models/Marketplace/Solvers/Profile remain dark-only until Track A migrates them.
 
 **Phase 4 — LM-Studio parity extras**
 Embeddings playground · structured output · request inspector · download tray · per-model load config.
