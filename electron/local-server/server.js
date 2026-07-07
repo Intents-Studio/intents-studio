@@ -239,6 +239,10 @@ async function handleRequest(req, res) {
       const body = await readBody(req);
       return handleAnthropicMessages(req, res, body);
     }
+    if (req.method === 'POST' && path === '/v1/embeddings') {
+      const body = await readBody(req);
+      return handleEmbeddings(req, res, body);
+    }
   } catch (e) {
     return sendError(res, 400, `Bad request: ${e.message}`);
   }
@@ -316,16 +320,38 @@ function toHistory(messages = [], system) {
   return h;
 }
 
-async function startCompletion(modelId, history, { temperature, maxTokens }) {
+// Maps OpenAI/Anthropic-shaped request fields onto QVAC's generationParams names.
+// QVAC has no completion-time stop-sequence param (only at load time), so `stop`
+// is intentionally not forwarded here.
+function buildGenerationParams(body) {
+  const p = {
+    temp: body.temperature ?? 0.7,
+    predict: body.max_tokens ?? body.max_completion_tokens ?? 1024,
+  };
+  if (typeof body.top_p === 'number') p.top_p = body.top_p;
+  if (typeof body.top_k === 'number') p.top_k = body.top_k;
+  if (typeof body.seed === 'number') p.seed = body.seed;
+  if (typeof body.frequency_penalty === 'number') p.frequency_penalty = body.frequency_penalty;
+  if (typeof body.presence_penalty === 'number') p.presence_penalty = body.presence_penalty;
+  if (typeof body.repeat_penalty === 'number') p.repeat_penalty = body.repeat_penalty;
+  return p;
+}
+
+async function startCompletion(modelId, history, body) {
   const sdk = await engine.getSdk();
   if (!sdk?.completion) throw new Error('QVAC SDK completion() unavailable');
-  return sdk.completion({
+  const params = {
     modelId,
     history,
     stream: true,
     captureThinking: true,
-    generationParams: { temp: temperature ?? 0.7, predict: maxTokens ?? 1024 },
-  });
+    generationParams: buildGenerationParams(body),
+  };
+  // response_format is OpenAI's structured-output field; QVAC's completion() accepts
+  // the identical shape ({type:"text"|"json_object"|"json_schema", json_schema}) as
+  // its own `responseFormat`, so this is a direct pass-through, no translation.
+  if (body.response_format) params.responseFormat = body.response_format;
+  return sdk.completion(params);
 }
 
 // ── /v1/chat/completions  &  /v1/completions ────────────────────────────────
@@ -352,7 +378,6 @@ async function handleChatCompletions(req, res, body, legacy) {
 
   log('req', `/v1/${legacy ? 'completions' : 'chat/completions'} ${client} → ${modelId}`, 'POST');
   const history = toHistory(convo, system);
-  const params = { temperature: body.temperature, maxTokens: body.max_tokens ?? body.max_completion_tokens };
 
   await withInferenceLock(async () => {
     if (stream) {
@@ -371,7 +396,7 @@ async function handleChatCompletions(req, res, body, legacy) {
         res.write(`data: ${JSON.stringify(chunk)}\n\n`);
       };
       try {
-        const run = await startCompletion(modelId, history, params);
+        const run = await startCompletion(modelId, history, body);
         sseChunk(legacy ? { content: '' } : { role: 'assistant' });
         for await (const ev of run.events) {
           if (ev.type === 'contentDelta') sseChunk({ content: ev.text });
@@ -389,7 +414,7 @@ async function handleChatCompletions(req, res, body, legacy) {
       }
     } else {
       try {
-        const run = await startCompletion(modelId, history, params);
+        const run = await startCompletion(modelId, history, body);
         // drain events so the run completes
         for await (const _ of run.events) { /* consume */ }
         const final = await run.final;
@@ -431,7 +456,6 @@ async function handleAnthropicMessages(req, res, body) {
 
   log('req', `/v1/messages ${client} → ${modelId}`, 'POST');
   const history = toHistory(body.messages || [], typeof body.system === 'string' ? body.system : undefined);
-  const params = { temperature: body.temperature, maxTokens: body.max_tokens };
 
   await withInferenceLock(async () => {
     if (stream) {
@@ -440,7 +464,7 @@ async function handleAnthropicMessages(req, res, body) {
       try {
         send('message_start', { type: 'message_start', message: { id, type: 'message', role: 'assistant', model: modelId, content: [], stop_reason: null, usage: { input_tokens: 0, output_tokens: 0 } } });
         send('content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } });
-        const run = await startCompletion(modelId, history, params);
+        const run = await startCompletion(modelId, history, body);
         for await (const ev of run.events) {
           if (ev.type === 'contentDelta') send('content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: ev.text } });
         }
@@ -457,7 +481,7 @@ async function handleAnthropicMessages(req, res, body) {
       }
     } else {
       try {
-        const run = await startCompletion(modelId, history, params);
+        const run = await startCompletion(modelId, history, body);
         for await (const _ of run.events) { /* consume */ }
         const final = await run.final;
         logDone(client, final?.stats);
@@ -474,6 +498,59 @@ async function handleAnthropicMessages(req, res, body) {
       }
     }
   });
+}
+
+// ── /v1/embeddings ────────────────────────────────────────────────────────────
+// Embedding models are loaded independently of the chat model — this cache holds
+// them by modelSrc so repeated calls don't reload, and (critically) so embedding
+// a text never evicts or disturbs whatever chat model is currently active.
+const embeddingModelCache = new Map(); // modelSrc -> resident modelId
+
+async function resolveEmbeddingModel(sdk, modelSrc) {
+  if (embeddingModelCache.has(modelSrc)) return embeddingModelCache.get(modelSrc);
+  log('info', `Loading embedding model: ${modelSrc}`);
+  const modelId = await sdk.loadModel({ modelSrc, modelType: 'llamacpp-embedding' });
+  embeddingModelCache.set(modelSrc, modelId);
+  return modelId;
+}
+
+async function handleEmbeddings(req, res, body) {
+  requestsServed++;
+  const client = clientLabel(req);
+  const input = body.input;
+  if (input === undefined || input === null) {
+    return sendError(res, 400, 'input is required', 'invalid_request_error');
+  }
+  const texts = Array.isArray(input) ? input : [input];
+  if (texts.length === 0 || texts.some((t) => typeof t !== 'string')) {
+    return sendError(res, 400, 'input must be a string or array of strings (token-array input is not supported)', 'invalid_request_error');
+  }
+  if (!body.model) {
+    return sendError(res, 400, 'model is required for embeddings', 'invalid_request_error');
+  }
+
+  try {
+    const sdk = await engine.getSdk();
+    if (!sdk?.embed) return sendError(res, 500, 'QVAC SDK embed() unavailable', 'server_error');
+    const modelId = await resolveEmbeddingModel(sdk, body.model);
+    log('req', `/v1/embeddings ${client} → ${modelId} (${texts.length} input${texts.length === 1 ? '' : 's'})`, 'POST');
+
+    const result = await withInferenceLock(() => sdk.embed({ modelId, text: texts.length === 1 ? texts[0] : texts }));
+    // Single-text calls return a flat number[]; multi-text calls return number[][] — normalize to the latter.
+    const vectors = Array.isArray(result.embedding[0]) ? result.embedding : [result.embedding];
+    const tokens = approxTokens(texts.map((t) => ({ content: t })));
+
+    log('ok', `embeddings · ${vectors.length} vector${vectors.length === 1 ? '' : 's'} · ${client}`);
+    sendJson(res, 200, {
+      object: 'list',
+      data: vectors.map((embedding, index) => ({ object: 'embedding', embedding, index })),
+      model: modelId,
+      usage: { prompt_tokens: tokens, total_tokens: tokens },
+    });
+  } catch (e) {
+    log('error', `Embeddings error: ${e.message}`);
+    sendError(res, 500, e.message, 'embedding_error');
+  }
 }
 
 // ── helpers ──────────────────────────────────────────────────────────────────
