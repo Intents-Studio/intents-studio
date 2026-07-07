@@ -139,8 +139,13 @@ site in `web/`, brand tokens shared with the app, OS-detected downloads sourced 
 - Fixed a real bug in the process: `qvacChat` was called with 3 args, silently dropping the real modality.
 - Not yet done from Phase 1 scope: the composer's model "selector" is read-only (links to Models to switch) — no in-chat model switching yet, since the backend doesn't support per-message model selection.
 
-**Phase 2 — Chat becomes Claude-grade** (next up)
-Conversation history rail + persistence · message actions (copy/regenerate/edit) · live reasoning panel · tool-cards on `ip-card` · composer upgrades.
+**Phase 2 — Chat becomes Claude-grade** ✅ shipped
+- `src/lib/conversations.ts` (new) — multi-thread history persisted to localStorage (pin, rename, derived titles, relative timestamps).
+- History rail in `ChatFeed`: new/switch/rename/pin/delete (double-click-to-confirm), collapsible.
+- Message actions: copy, edit-and-resend, regenerate (last reply only), thumbs up/down (local-only, no backend yet), delete.
+- Tool-execution cards get a status-colored left border (running/paused/completed).
+- Generation state is conversation-aware: streaming targets an explicitly captured conversation id (not live state), so switching threads mid-generation doesn't misdirect tokens; the composer shows a note instead of a Stop button when viewing an idle conversation while another one is generating.
+- Not done: artifacts panel (deferred — large enough to warrant its own pass), thumbs up/down has no backend to record it yet.
 
 **Phase 3 — Settings + Appearance**
 Settings shell with the sections above · light theme · command palette · per-model & generation params wired end-to-end.
