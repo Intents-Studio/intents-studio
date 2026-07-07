@@ -8,6 +8,7 @@ import { SolversDashboard } from './features/solvers/SolversDashboard';
 import { ProfileDashboard } from './features/profile/ProfileDashboard';
 
 import { ModelsDashboard } from './features/models/ModelsDashboard';
+import { ModelDetailPane } from './features/models/ModelDetailPane';
 import { SettingsDashboard } from './features/settings/SettingsDashboard';
 import { MarketplaceDashboard } from './features/marketplace/MarketplaceDashboard';
 import { DeveloperDashboard } from './features/developer/DeveloperDashboard';
@@ -35,7 +36,9 @@ const App: React.FC = () => {
             <Route path="/" element={<Navigate to="/trade" replace />} />
             <Route path="/trade" element={<ChatFeed />} />
             <Route path="/solvers" element={<SolversDashboard />} />
-            <Route path="/models" element={<ModelsDashboard />} />
+            <Route path="/models" element={<ModelsDashboard />}>
+              <Route path=":modelId" element={<ModelDetailPane />} />
+            </Route>
             <Route path="/marketplace" element={<MarketplaceDashboard />} />
             <Route path="/developer" element={<DeveloperDashboard />} />
             {/* Conversation history now lives in the Chat rail */}
