@@ -1,16 +1,16 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useMemo } from 'react';
+import { Outlet, useNavigate, useMatch } from 'react-router-dom';
 import {
   Brain, Download, HardDrive, Trash2, Pause,
-  X, Loader2, CheckCircle2, AlertTriangle, RefreshCw, StopCircle, Settings2
+  Loader2, CheckCircle2, StopCircle, Search,
 } from 'lucide-react';
 import {
   getSystemSpecs, loadQvacModel, unloadQvacModel, getActiveModel,
   downloadModel, pauseDownload, cancelDownload, onModelDownloadProgress,
-  onDownloadRegistered, getModelRegistryList
+  onDownloadRegistered, getModelRegistryList, getModelInfo,
 } from '@/lib/qvac-client';
 import type { SystemSpecs, ModelRegistryEntry } from '@/lib/qvac-client';
 import { PreflightCard } from '@/components/PreflightCard';
-import { getModelConfig, saveModelConfig, MODEL_CONFIG_DEFAULTS } from '@/lib/modelConfigs';
 
 interface DownloadProgress {
   percentage: number;
@@ -25,26 +25,73 @@ interface StatusEvent {
   message: string;
 }
 
-const GROUPS = ['llm', 'embeddings', 'diffusion', 'tts', 'whisper'];
+// Shared with ModelDetailPane via <Outlet context={...}> / useOutletContext().
+export interface ModelsOutletContext {
+  registryModels: ModelRegistryEntry[];
+  activeModel: string | null;
+  systemSpecs: SystemSpecs | null;
+  ramGB: number;
+  isLoading: string | null;
+  downloadProgress: Record<string, DownloadProgress>;
+  downloading: Set<string>;
+  paused: Set<string>;
+  downloadRequestIds: Record<string, string>;
+  handleDownload: (model: ModelRegistryEntry) => Promise<void>;
+  handlePause: (model: ModelRegistryEntry) => Promise<void>;
+  handleCancelDiscard: (model: ModelRegistryEntry) => Promise<void>;
+  handleLoadLocal: (modelId: string) => Promise<void>;
+  handleUnload: () => Promise<void>;
+}
+
+// All 13 real addon categories from the QVAC registry schema — the previous 5-tab
+// list silently hid nmt (translation, ~322 entries — the single largest category),
+// ocr, vla, bci, parakeet, classification, and vad entirely.
+const GROUPS: { id: string; label: string }[] = [
+  { id: 'llm', label: 'LLM' },
+  { id: 'embeddings', label: 'Embeddings' },
+  { id: 'diffusion', label: 'Diffusion' },
+  { id: 'tts', label: 'TTS' },
+  { id: 'whisper', label: 'Whisper' },
+  { id: 'nmt', label: 'Translation' },
+  { id: 'parakeet', label: 'Parakeet ASR' },
+  { id: 'ocr', label: 'OCR' },
+  { id: 'vla', label: 'VLA' },
+  { id: 'bci', label: 'BCI' },
+  { id: 'classification', label: 'Classification' },
+  { id: 'vad', label: 'VAD' },
+  { id: 'other', label: 'Other' },
+];
+
+type SortKey = 'name' | 'size' | 'params';
+
+// Cap how many models we eagerly hydrate real cache/load state for per category
+// switch — getModelInfo is a local (non-network) RPC call, but firing 300+ of them
+// at once for the largest categories isn't worth it before the user has searched.
+const CACHE_HYDRATE_LIMIT = 60;
+
+const fmtBytes = (b: number) => `${(b / 1e9).toFixed(2)} GB`;
 
 export const ModelsDashboard: React.FC = () => {
   const [systemSpecs, setSystemSpecs] = useState<SystemSpecs | null>(null);
   const [activeModel, setActiveModel] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<string | null>(null);
 
-  // Download state per model
   const [downloadProgress, setDownloadProgress] = useState<Record<string, DownloadProgress>>({});
   const [downloading, setDownloading] = useState<Set<string>>(new Set());
   const [paused, setPaused] = useState<Set<string>>(new Set());
-  const [downloaded, setDownloaded] = useState<Set<string>>(new Set());
-  // requestId map: modelSrc → requestId (from download-registered event)
   const [downloadRequestIds, setDownloadRequestIds] = useState<Record<string, string>>({});
 
   const [registryModels, setRegistryModels] = useState<ModelRegistryEntry[]>([]);
   const [modelGroup, setModelGroup] = useState<string>('llm');
+  const [search, setSearch] = useState('');
+  const [sortKey, setSortKey] = useState<SortKey>('name');
   const [statusLog, setStatusLog] = useState<StatusEvent[]>([]);
-  const [configOpenId, setConfigOpenId] = useState<string | null>(null);
-  const [configDraft, setConfigDraft] = useState<{ ctx_size: number; gpu_layers: number; device: 'gpu' | 'cpu' }>(MODEL_CONFIG_DEFAULTS);
+  // Real at-rest cache/load state, keyed by modelId — replaces the old session-only
+  // "downloaded" Set that forgot everything on every app restart.
+  const [cacheInfo, setCacheInfo] = useState<Record<string, { isCached: boolean; isLoaded: boolean }>>({});
+
+  const navigate = useNavigate();
+  const inDetail = !!useMatch('/models/:modelId');
 
   const addStatus = useCallback((stage: string, message: string) => {
     setStatusLog(prev => [{ ts: Date.now(), stage, message }, ...prev].slice(0, 50));
@@ -54,38 +101,27 @@ export const ModelsDashboard: React.FC = () => {
   useEffect(() => {
     getSystemSpecs().then(setSystemSpecs).catch(console.error);
     getModelRegistryList().then(setRegistryModels).catch(console.error);
-    getActiveModel().then(r => {
-      setActiveModel(r?.modelId ?? null);
-    }).catch(console.error);
+    getActiveModel().then(r => setActiveModel(r?.modelId ?? null)).catch(console.error);
 
-    // Subscribe to qvac-status events for the log panel
     if (window.electron?.ipcRenderer) {
       window.electron.ipcRenderer.on('qvac-status', (_e: any, ev: any) => {
         addStatus(ev.stage, ev.message);
       });
     }
 
-    // Download-registered: fires immediately with requestId BEFORE first progress event
-    // This is the canonical way to wire pause/cancel buttons per the QVAC docs
     const unsubReg = onDownloadRegistered(({ modelSrc, requestId }) => {
       setDownloadRequestIds(prev => ({ ...prev, [modelSrc]: requestId }));
       addStatus('info', `⬇ Download started — requestId: ${requestId.slice(0, 16)}...`);
     });
 
-    // Download progress events
     const unsubProg = onModelDownloadProgress((prog) => {
       setDownloadProgress(prev => ({
         ...prev,
-        [prog.modelSrc]: {
-          percentage: prog.percentage,
-          downloaded: prog.downloaded,
-          total: prog.total,
-          requestId: prog.requestId,
-        }
+        [prog.modelSrc]: { percentage: prog.percentage, downloaded: prog.downloaded, total: prog.total, requestId: prog.requestId }
       }));
       if (prog.percentage >= 100) {
         setTimeout(() => {
-          setDownloaded(prev => new Set([...prev, prog.modelSrc]));
+          setCacheInfo(prev => ({ ...prev, [prog.modelSrc]: { isCached: true, isLoaded: prev[prog.modelSrc]?.isLoaded ?? false } }));
           setDownloading(prev => { const n = new Set(prev); n.delete(prog.modelSrc); return n; });
           addStatus('success', `✅ Download complete: ${prog.modelSrc}`);
         }, 500);
@@ -99,12 +135,32 @@ export const ModelsDashboard: React.FC = () => {
     };
   }, [addStatus]);
 
-  // ── Handlers ─────────────────────────────────────────────────────────────────
+  // ── Real cache/load hydration (fixes the "forgets downloads on restart" bug) ──
+  const categoryModels = useMemo(() => registryModels.filter(m => m.addon === modelGroup), [registryModels, modelGroup]);
 
+  useEffect(() => {
+    let cancelled = false;
+    const toHydrate = categoryModels.slice(0, CACHE_HYDRATE_LIMIT);
+    Promise.all(toHydrate.map(async (m) => {
+      const info = await getModelInfo(m.name);
+      return [m.modelId, info] as const;
+    })).then(results => {
+      if (cancelled) return;
+      setCacheInfo(prev => {
+        const next = { ...prev };
+        for (const [modelId, info] of results) {
+          if (info) next[modelId] = { isCached: info.isCached, isLoaded: info.isLoaded };
+        }
+        return next;
+      });
+    }).catch(console.error);
+    return () => { cancelled = true; };
+  }, [categoryModels]);
+
+  // ── Handlers ─────────────────────────────────────────────────────────────────
   const handleDownload = async (model: ModelRegistryEntry) => {
-    // If paused → this is a RESUME (SDK auto-detects partial file)
-    const isPaused = paused.has(model.modelId);
-    addStatus('info', isPaused ? `▶ Resuming download: ${model.modelId}` : `⬇ Starting download: ${model.modelId}`);
+    const isPausedNow = paused.has(model.modelId);
+    addStatus('info', isPausedNow ? `▶ Resuming download: ${model.modelId}` : `⬇ Starting download: ${model.modelId}`);
 
     setDownloading(prev => new Set([...prev, model.modelId]));
     setPaused(prev => { const n = new Set(prev); n.delete(model.modelId); return n; });
@@ -154,32 +210,16 @@ export const ModelsDashboard: React.FC = () => {
 
   const handleLoadLocal = async (modelId: string) => {
     setIsLoading(modelId);
-    const config = getModelConfig(modelId);
-    const configNote = Object.keys(config).length > 0 ? ` (${JSON.stringify(config)})` : '';
-    addStatus('info', `Loading model into memory: ${modelId}${configNote}`);
-    const result = await loadQvacModel(modelId, 'local', config);
+    addStatus('info', `Loading model into memory: ${modelId}`);
+    const result = await loadQvacModel(modelId, 'local');
     if (result?.success) {
       setActiveModel(result.modelId);
+      setCacheInfo(prev => ({ ...prev, [modelId]: { isCached: true, isLoaded: true } }));
       addStatus('success', `✅ Model loaded and ready: ${result.modelId}`);
     } else {
       addStatus('error', `Load failed: ${result?.error}`);
     }
     setIsLoading(null);
-  };
-
-  const toggleConfig = (modelId: string) => {
-    if (configOpenId === modelId) {
-      setConfigOpenId(null);
-      return;
-    }
-    setConfigDraft({ ...MODEL_CONFIG_DEFAULTS, ...getModelConfig(modelId) });
-    setConfigOpenId(modelId);
-  };
-
-  const updateModelConfig = (modelId: string, patch: Partial<typeof MODEL_CONFIG_DEFAULTS>) => {
-    const next = { ...configDraft, ...patch };
-    setConfigDraft(next);
-    saveModelConfig(modelId, next);
   };
 
   const handleUnload = async () => {
@@ -189,8 +229,6 @@ export const ModelsDashboard: React.FC = () => {
   };
 
   const ramGB = systemSpecs ? parseFloat(systemSpecs.totalMemoryGB) : 0;
-  const fmtBytes = (b: number) => `${(b / 1e9).toFixed(2)} GB`;
-  const fmtMB = (b: number) => `${(b / 1e6).toFixed(0)} MB`;
 
   const stageColor = (stage: string) => ({
     success: 'text-emerald-400',
@@ -200,15 +238,33 @@ export const ModelsDashboard: React.FC = () => {
     info: 'text-ink-500',
   }[stage] ?? 'text-ink-500');
 
-  return (
-    <div className="h-full overflow-y-auto ip-surface">
-      <div className="max-w-5xl mx-auto p-4 sm:p-6 md:p-8 space-y-5 md:space-y-6">
+  const visibleModels = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const filtered = q
+      ? categoryModels.filter(m => m.name.toLowerCase().includes(q) || m.modelId.toLowerCase().includes(q))
+      : categoryModels;
+    const sorted = [...filtered].sort((a, b) => {
+      if (sortKey === 'size') return a.expectedSize - b.expectedSize;
+      if (sortKey === 'params') return (a.params ?? '').localeCompare(b.params ?? '');
+      return a.name.localeCompare(b.name);
+    });
+    return sorted;
+  }, [categoryModels, search, sortKey]);
 
-        {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
+  const outletContext: ModelsOutletContext = {
+    registryModels, activeModel, systemSpecs, ramGB, isLoading,
+    downloadProgress, downloading, paused, downloadRequestIds,
+    handleDownload, handlePause, handleCancelDiscard, handleLoadLocal, handleUnload,
+  };
+
+  return (
+    <div className="h-full flex flex-col ip-surface overflow-hidden">
+      {/* Header + Hardware — full width, shared regardless of detail state */}
+      <div className={`shrink-0 p-4 sm:p-6 pb-3 ${inDetail ? 'hidden lg:block' : ''}`}>
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <h1 className="text-2xl sm:text-3xl font-bold flex items-center gap-3 text-ink-100">
             <Brain className="text-brand-500 shrink-0" size={28} />
-            AI Models
+            AI Models &amp; Swarm
           </h1>
           {activeModel && (
             <div className="flex items-center gap-2 bg-brand-100 border border-brand-300 dark:bg-brand-900/30 dark:border-brand-500/40 px-3 sm:px-4 py-2 rounded-xl text-sm max-w-full">
@@ -221,7 +277,6 @@ export const ModelsDashboard: React.FC = () => {
           )}
         </div>
 
-        {/* Hardware */}
         {systemSpecs && (
           <div className="ip-card p-4 sm:p-5">
             <h2 className="text-base font-bold text-ink-300 mb-3 flex items-center gap-2">
@@ -241,208 +296,152 @@ export const ModelsDashboard: React.FC = () => {
                 </div>
               ))}
             </div>
-            <PreflightCard
-              systemSpecs={systemSpecs}
-              modelSizeBytes={isLoading ? registryModels.find(m => m.modelId === isLoading)?.expectedSize : undefined}
-              className="mt-3.5"
-            />
+            <PreflightCard systemSpecs={systemSpecs} modelSizeBytes={isLoading ? registryModels.find(m => m.modelId === isLoading)?.expectedSize : undefined} className="mt-3.5" />
           </div>
         )}
+      </div>
 
-        {/* Model Group Tabs */}
-        <div className="flex bg-ink-900/60 rounded-xl p-1 gap-1 w-max max-w-full overflow-x-auto">
-          {GROUPS.map(type => (
-            <button
-              key={type}
-              onClick={() => setModelGroup(type)}
-              className={`px-3 sm:px-4 py-1.5 rounded-lg text-xs font-bold transition-colors uppercase whitespace-nowrap ${modelGroup === type ? 'bg-brand2-500 text-white' : 'text-ink-500 hover:text-ink-300'}`}
-            >
-              {type}
-            </button>
-          ))}
-        </div>
+      {/* Split: list (left) | detail (right, via Outlet) */}
+      <div className="flex-1 min-h-0 flex overflow-hidden">
+        <div className={`${inDetail ? 'hidden lg:flex' : 'flex'} flex-col w-full lg:w-[420px] xl:w-[460px] shrink-0 lg:border-r border-ink-700/50 overflow-y-auto`}>
+          <div className="p-4 sm:p-6 pt-0 lg:pt-4 space-y-3">
+            {/* Category tabs */}
+            <div className="flex bg-ink-900/60 rounded-xl p-1 gap-1 w-max max-w-full overflow-x-auto">
+              {GROUPS.map(g => {
+                const count = registryModels.filter(m => m.addon === g.id).length;
+                return (
+                  <button
+                    key={g.id}
+                    onClick={() => setModelGroup(g.id)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap ${modelGroup === g.id ? 'bg-brand2-500 text-white' : 'text-ink-500 hover:text-ink-300'}`}
+                  >
+                    {g.label} <span className="opacity-70">({count})</span>
+                  </button>
+                );
+              })}
+            </div>
 
-        {/* Model List */}
-        <div className="space-y-3 sm:space-y-4">
-          {registryModels.filter(m => m.addon === modelGroup).map((model, idx) => {
-            const requiredRamGB = model.expectedSize * 1.5 / 1e9;
-            const isRecommended = ramGB >= requiredRamGB;
-            const isActive = !!(activeModel && activeModel.includes(model.modelId));
-            const dl = downloadProgress[model.modelId];
-            const isDownloading = downloading.has(model.modelId);
-            const isPaused = paused.has(model.modelId);
-            const isDone = downloaded.has(model.modelId);
+            {/* Search + sort */}
+            <div className="flex gap-2">
+              <div className="ip-input flex-1 px-3 py-2 bg-ink-950/60 border border-ink-700 rounded-lg">
+                <Search size={14} className="text-ink-500 mr-2 shrink-0" />
+                <input
+                  value={search}
+                  onChange={e => setSearch(e.target.value)}
+                  placeholder={`Search ${categoryModels.length} models…`}
+                  className="bg-transparent outline-none text-sm text-ink-100 placeholder:text-ink-600 w-full"
+                />
+              </div>
+              <select
+                value={sortKey}
+                onChange={e => setSortKey(e.target.value as SortKey)}
+                className="bg-ink-950/60 border border-ink-700 rounded-lg px-2.5 text-xs text-ink-300 focus:outline-none focus:border-brand-500"
+              >
+                <option value="name">Name</option>
+                <option value="size">Size</option>
+                <option value="params">Params</option>
+              </select>
+            </div>
+          </div>
 
-            return (
-              <div key={`${model.modelId}-${idx}`}
-                className={`p-4 sm:p-5 rounded-2xl border transition-all ${isActive ? 'bg-brand-100 border-brand-300 dark:bg-brand-900/20 dark:border-brand-500/50' : 'ip-card hover:border-ink-600'}`}>
-                <div className="flex flex-col md:flex-row md:items-start justify-between gap-3 sm:gap-4">
-                  {/* Info */}
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 mb-1 flex-wrap">
-                      <h3 className="font-bold text-ink-200 truncate">{model.name}</h3>
-                      {isActive && <span className="ip-chip ip-chip-p2p !normal-case !text-[11px] px-2 py-0.5">● Active</span>}
-                      {isDone && !isActive && <span className="text-xs px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500 border border-emerald-500/30">✓ Ready</span>}
-                      {isPaused && <span className="text-xs px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-500 border border-amber-500/30">⏸ Paused</span>}
-                      {!isRecommended && !isActive && <span className="text-xs px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-500 border border-amber-500/20 flex items-center gap-1"><AlertTriangle size={9} />Needs {requiredRamGB.toFixed(1)}GB</span>}
-                    </div>
-                    <p className="text-ink-500 ip-mono text-xs mb-2 truncate">{model.modelId}</p>
-                    <div className="flex flex-wrap gap-3 text-xs text-ink-500 ip-mono">
-                      <span>Size: {fmtBytes(model.expectedSize)}</span>
-                      <span>Engine: {model.engine}</span>
-                    </div>
+          {/* Model rows */}
+          <div className="px-4 sm:px-6 space-y-2 pb-4">
+            {visibleModels.map((model, idx) => {
+              const isActive = activeModel === model.modelId;
+              const dl = downloadProgress[model.modelId];
+              const isDownloading = downloading.has(model.modelId);
+              const isPausedNow = paused.has(model.modelId);
+              const isCached = cacheInfo[model.modelId]?.isCached ?? false;
+              const goToDetail = () => navigate(`/models/${encodeURIComponent(model.modelId)}`);
 
-                    {/* Download Progress */}
-                    {(isDownloading || (dl && dl.percentage > 0 && dl.percentage < 100) || isPaused) && (
-                      <div className="mt-3">
-                        <div className="flex justify-between text-xs text-ink-400 mb-1 gap-2">
-                          <span className="truncate">
-                            {isDownloading ? 'Downloading' : isPaused ? 'Paused at' : 'Progress'}{' '}
-                            {dl ? `${fmtMB(dl.downloaded)} / ${fmtMB(dl.total || model.expectedSize)}` : ''}
-                          </span>
-                          <span className="font-bold shrink-0">{dl?.percentage ?? 0}%</span>
-                        </div>
-                        <div className="w-full bg-ink-800 rounded-full h-2 overflow-hidden">
-                          <div
-                            className={`h-full rounded-full transition-all duration-300 ${isPaused ? 'bg-amber-500' : 'bg-gradient-to-r from-brand2-500 to-brand-500'}`}
-                            style={{ width: `${dl?.percentage ?? 0}%` }}
-                          />
-                        </div>
-                        {downloadRequestIds[model.modelId] && (
-                          <p className="text-xs text-ink-600 ip-mono mt-1 truncate">
-                            requestId: {downloadRequestIds[model.modelId].slice(0, 20)}…
-                          </p>
-                        )}
+              return (
+                <div
+                  key={`${model.modelId}-${idx}`}
+                  role="button"
+                  tabIndex={0}
+                  onClick={goToDetail}
+                  onKeyDown={e => { if (e.key === 'Enter') goToDetail(); }}
+                  className={`w-full text-left p-3 rounded-xl border transition-all cursor-pointer ${isActive ? 'bg-brand-100 border-brand-300 dark:bg-brand-900/20 dark:border-brand-500/50' : 'ip-card hover:border-ink-600'}`}
+                >
+                  <div className="flex items-start gap-2">
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 mb-1">
+                        <h3 className="font-semibold text-ink-200 text-sm truncate flex-1">{model.name}</h3>
+                        {isActive && <span className="ip-chip ip-chip-p2p !normal-case !text-[10px] px-1.5 py-0.5 shrink-0">Active</span>}
+                        {isCached && !isActive && <CheckCircle2 size={13} className="text-emerald-500 shrink-0" />}
+                        {isPausedNow && <Pause size={12} className="text-amber-500 shrink-0" />}
                       </div>
-                    )}
-                  </div>
+                      <div className="flex flex-wrap gap-1.5 mb-1.5">
+                        {model.params && <span className="text-[9.5px] font-bold uppercase px-1.5 py-0.5 rounded bg-ink-900/70 border border-ink-700/60 text-ink-500">{model.params}</span>}
+                        {model.quantization && <span className="text-[9.5px] font-bold uppercase px-1.5 py-0.5 rounded bg-ink-900/70 border border-ink-700/60 text-ink-500">{model.quantization}</span>}
+                        <span className="text-[9.5px] font-bold uppercase px-1.5 py-0.5 rounded bg-ink-900/70 border border-ink-700/60 text-ink-500">{fmtBytes(model.expectedSize)}</span>
+                      </div>
+                      {(isDownloading || (dl && dl.percentage > 0 && dl.percentage < 100)) && (
+                        <div className="w-full bg-ink-800 rounded-full h-1.5 overflow-hidden mt-1.5">
+                          <div className="h-full rounded-full bg-gradient-to-r from-brand2-500 to-brand-500 transition-all duration-300" style={{ width: `${dl?.percentage ?? 0}%` }} />
+                        </div>
+                      )}
+                    </div>
 
-                  {/* Action Buttons */}
-                  <div className="flex items-center gap-2 shrink-0 flex-wrap md:justify-end">
-                    {isActive ? (
-                      <button onClick={handleUnload} className="ip-btn ip-btn-danger">
-                        <Trash2 size={14} /> Unload
-                      </button>
-                    ) : isDownloading ? (
-                      <>
-                        {/* PAUSE — cancel({ requestId }) preserves partial file */}
-                        <button onClick={() => handlePause(model)}
-                          className="ip-btn bg-amber-500/15 text-amber-500 hover:bg-amber-500/25 border-amber-500/30">
-                          <Pause size={14} /> Pause
-                        </button>
-                        {/* DISCARD — cancel({ requestId, clearCache:true }) */}
-                        <button onClick={() => handleCancelDiscard(model)} className="ip-btn ip-btn-danger">
-                          <X size={14} /> Discard
-                        </button>
-                      </>
-                    ) : isPaused ? (
-                      <>
-                        {/* RESUME — re-call downloadAsset(), SDK detects partial file */}
-                        <button onClick={() => handleDownload(model)}
-                          className="ip-btn bg-brand2-500/15 text-brand2-500 hover:bg-brand2-500/25 border-brand2-500/30">
-                          <RefreshCw size={14} /> Resume
-                        </button>
-                        <button onClick={() => handleCancelDiscard(model)} className="ip-btn ip-btn-danger">
-                          <X size={14} /> Discard
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        {!isDone && (
-                          <button onClick={() => handleDownload(model)} className="ip-btn ip-btn-ghost">
-                            <Download size={14} /> Download
-                          </button>
-                        )}
+                    {/* Quick action — full controls (pause/resume/discard/config) live in the detail pane */}
+                    {!isActive && !isDownloading && !isPausedNow && (
+                      isCached ? (
                         <button
-                          onClick={() => toggleConfig(model.modelId)}
-                          className={`ip-btn ip-btn-icon ${configOpenId === model.modelId ? 'border-brand-500 text-brand-400' : ''}`}
-                          title="Load configuration"
+                          onClick={e => { e.stopPropagation(); handleLoadLocal(model.modelId); }}
+                          disabled={isLoading !== null}
+                          className="ip-btn ip-btn-primary !py-1.5 !px-2.5 !text-xs shrink-0 disabled:opacity-50"
                         >
-                          <Settings2 size={14} />
+                          {isLoading === model.modelId ? <Loader2 size={12} className="animate-spin" /> : <Brain size={12} />}
                         </button>
-                        <button onClick={() => handleLoadLocal(model.modelId)} disabled={isLoading !== null}
-                          className={`ip-btn disabled:opacity-50 ${
-                            isLoading === model.modelId
-                              ? 'bg-brand-500/50 text-white border-transparent cursor-wait'
-                              : 'ip-btn-primary'
-                          }`}>
-                          {isLoading === model.modelId
-                            ? <><Loader2 size={14} className="animate-spin" /> Loading…</>
-                            : <><Brain size={14} /> Load</>}
+                      ) : (
+                        <button
+                          onClick={e => { e.stopPropagation(); handleDownload(model); }}
+                          className="ip-btn ip-btn-ghost !py-1.5 !px-2.5 !text-xs shrink-0"
+                        >
+                          <Download size={12} />
                         </button>
-                      </>
+                      )
                     )}
                   </div>
                 </div>
-
-                {/* Per-model load config — persisted, applied on next Load */}
-                {configOpenId === model.modelId && (
-                  <div className="mt-4 pt-4 border-t border-ink-700/50 grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div>
-                      <label className="block text-[11px] uppercase tracking-wider text-ink-500 mb-1.5 font-semibold">Context Size</label>
-                      <input
-                        type="number"
-                        min={128}
-                        step={128}
-                        value={configDraft.ctx_size}
-                        onChange={e => { const n = parseInt(e.target.value, 10); updateModelConfig(model.modelId, { ctx_size: Number.isNaN(n) ? MODEL_CONFIG_DEFAULTS.ctx_size : n }); }}
-                        className="w-full bg-ink-950/60 border border-ink-700 rounded-lg px-3 py-2 text-sm text-ink-100 focus:outline-none focus:border-brand-500"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] uppercase tracking-wider text-ink-500 mb-1.5 font-semibold">GPU Layers</label>
-                      <input
-                        type="number"
-                        min={0}
-                        max={99}
-                        value={configDraft.gpu_layers}
-                        onChange={e => { const n = parseInt(e.target.value, 10); updateModelConfig(model.modelId, { gpu_layers: Number.isNaN(n) ? MODEL_CONFIG_DEFAULTS.gpu_layers : n }); }}
-                        className="w-full bg-ink-950/60 border border-ink-700 rounded-lg px-3 py-2 text-sm text-ink-100 focus:outline-none focus:border-brand-500"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] uppercase tracking-wider text-ink-500 mb-1.5 font-semibold">Device</label>
-                      <select
-                        value={configDraft.device}
-                        onChange={e => updateModelConfig(model.modelId, { device: e.target.value as 'gpu' | 'cpu' })}
-                        className="w-full bg-ink-950/60 border border-ink-700 rounded-lg px-3 py-2 text-sm text-ink-100 focus:outline-none focus:border-brand-500"
-                      >
-                        <option value="gpu">GPU (Vulkan/Metal)</option>
-                        <option value="cpu">CPU</option>
-                      </select>
-                    </div>
-                    <p className="sm:col-span-3 text-[11px] text-ink-600">Saved per model — applies the next time you click Load.</p>
-                  </div>
-                )}
+              );
+            })}
+            {visibleModels.length === 0 && (
+              <div className="text-center text-ink-500 py-12 text-sm">
+                {search ? `No models match "${search}".` : `No models found for category "${modelGroup}".`}
               </div>
-            );
-          })}
+            )}
+          </div>
 
-          {registryModels.filter(m => m.addon === modelGroup).length === 0 && (
-            <div className="text-center text-ink-500 py-12">
-              No models found for category "{modelGroup}".
+          {/* Status Log */}
+          {statusLog.length > 0 && (
+            <div className="mx-4 sm:mx-6 mb-4 ip-card bg-ink-950/60 p-4">
+              <h3 className="text-xs font-bold text-ink-500 uppercase mb-3 flex items-center gap-2">
+                <StopCircle size={12} /> QVAC Event Log
+              </h3>
+              <div className="space-y-1 max-h-40 overflow-y-auto ip-mono text-xs">
+                {statusLog.map((ev, i) => (
+                  <div key={i} className="flex gap-2 text-xs">
+                    <span className="text-ink-600 shrink-0">{new Date(ev.ts).toLocaleTimeString()}</span>
+                    <span className={`shrink-0 uppercase font-bold ${stageColor(ev.stage)}`}>[{ev.stage}]</span>
+                    <span className="text-ink-300 break-all">{ev.message}</span>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
         </div>
 
-        {/* Status Log */}
-        {statusLog.length > 0 && (
-          <div className="ip-card bg-ink-950/60 p-4">
-            <h3 className="text-xs font-bold text-ink-500 uppercase mb-3 flex items-center gap-2">
-              <StopCircle size={12} /> QVAC Event Log
-            </h3>
-            <div className="space-y-1 max-h-48 overflow-y-auto ip-mono text-xs">
-              {statusLog.map((ev, i) => (
-                <div key={i} className="flex gap-2 text-xs">
-                  <span className="text-ink-600 shrink-0">{new Date(ev.ts).toLocaleTimeString()}</span>
-                  <span className={`shrink-0 uppercase font-bold ${stageColor(ev.stage)}`}>[{ev.stage}]</span>
-                  <span className="text-ink-300 break-all">{ev.message}</span>
-                </div>
-              ))}
+        <div className={`${inDetail ? 'flex' : 'hidden lg:flex'} flex-1 min-w-0 overflow-hidden`}>
+          {inDetail ? (
+            <Outlet context={outletContext} />
+          ) : (
+            <div className="h-full w-full flex flex-col items-center justify-center text-center p-8 text-ink-600">
+              <Brain size={32} className="mb-3 opacity-50" />
+              <p className="text-sm">Select a model to see details, downloads, and load configuration.</p>
             </div>
-          </div>
-        )}
-
+          )}
+        </div>
       </div>
     </div>
   );
