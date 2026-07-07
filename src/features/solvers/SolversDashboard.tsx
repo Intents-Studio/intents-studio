@@ -1,64 +1,73 @@
 import React from 'react';
+import { Zap } from 'lucide-react';
+
+const STATS = [
+  { label: 'Total Solved (24h)', value: '$14,204.00' },
+  { label: 'Earned Yield', value: '+$240.50', tone: 'text-emerald-500' },
+  { label: 'Active Cross-Chain Intents', value: '12' },
+];
+
+const INTENTS = [
+  { id: '#int_8849...', route: 'USDT → SOL', value: '$5,000', status: 'Pending Execution', tone: 'text-amber-500', action: 'Execute via MCP' },
+  { id: '#int_1234...', route: 'BCH → USDT', value: '$1,200', status: 'Solved', tone: 'text-emerald-500', action: null },
+];
 
 export const SolversDashboard: React.FC = () => {
   return (
-    <div className="flex flex-col h-full bg-gray-950 text-white p-8 overflow-y-auto">
-      <div className="flex justify-between items-center mb-8">
+    <div className="flex flex-col h-full ip-surface p-4 sm:p-6 md:p-8 overflow-y-auto">
+      <div className="flex flex-wrap justify-between items-center gap-4 mb-6 md:mb-8">
         <div>
-          <h1 className="text-3xl font-bold">Solver Route ⚡</h1>
-          <p className="text-gray-400 mt-2">Manage your cross-chain intent liquidity and automated operations.</p>
+          <h1 className="text-2xl sm:text-3xl font-bold text-ink-100 flex items-center gap-2">
+            Solver Route <Zap size={24} className="text-brand-500" />
+          </h1>
+          <p className="text-ink-400 mt-2 text-sm sm:text-base">Manage your cross-chain intent liquidity and automated operations.</p>
         </div>
-        <button className="bg-emerald-600 hover:bg-emerald-700 font-bold py-2 px-6 rounded-lg transition-colors">
+        <button className="ip-btn bg-emerald-600 hover:bg-emerald-500 text-white !py-2.5 !px-6">
           Start Local Solver
         </button>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-        <div className="bg-gray-900 border border-gray-800 p-6 rounded-xl">
-          <h3 className="text-gray-400 mb-2">Total Solved (24h)</h3>
-          <p className="text-2xl font-mono font-bold">$14,204.00</p>
-        </div>
-        <div className="bg-gray-900 border border-gray-800 p-6 rounded-xl">
-          <h3 className="text-gray-400 mb-2">Earned Yield</h3>
-          <p className="text-2xl font-mono font-bold text-emerald-500">+$240.50</p>
-        </div>
-        <div className="bg-gray-900 border border-gray-800 p-6 rounded-xl">
-          <h3 className="text-gray-400 mb-2">Active Cross-Chain Intents</h3>
-          <p className="text-2xl font-mono font-bold">12</p>
-        </div>
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-6 mb-6 md:mb-8">
+        {STATS.map(s => (
+          <div key={s.label} className="ip-card p-5 sm:p-6">
+            <h3 className="text-ink-500 mb-2 text-sm">{s.label}</h3>
+            <p className={`text-xl sm:text-2xl ip-mono font-bold ip-tnum ${s.tone ?? 'text-ink-100'}`}>{s.value}</p>
+          </div>
+        ))}
       </div>
 
-      <h2 className="text-xl font-bold mb-4">Pending Network Intents</h2>
-      <div className="bg-gray-900 rounded-xl border border-gray-800 overflow-hidden">
-        <table className="w-full text-left">
-          <thead className="bg-gray-800 border-b border-gray-700 text-gray-400">
-            <tr>
-              <th className="p-4">Intent ID</th>
-              <th className="p-4">Route</th>
-              <th className="p-4">Value</th>
-              <th className="p-4">Status</th>
-              <th className="p-4">Action</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-gray-800">
-            <tr className="hover:bg-gray-800/50 transition-colors">
-              <td className="p-4 font-mono text-sm">#int_8849...</td>
-              <td className="p-4 font-bold">USDT → SOL</td>
-              <td className="p-4 font-mono">$5,000</td>
-              <td className="p-4 text-yellow-500">Pending Execution</td>
-              <td className="p-4">
-                <button className="bg-purple-500 hover:bg-purple-600 text-sm px-4 py-2 rounded-lg font-bold">Execute via MCP</button>
-              </td>
-            </tr>
-            <tr className="hover:bg-gray-800/50 transition-colors">
-              <td className="p-4 font-mono text-sm">#int_1234...</td>
-              <td className="p-4 font-bold">BCH → USDT</td>
-              <td className="p-4 font-mono">$1,200</td>
-              <td className="p-4 text-emerald-500">Solved</td>
-              <td className="p-4 text-gray-500 italic">Completed</td>
-            </tr>
-          </tbody>
-        </table>
+      <h2 className="text-lg sm:text-xl font-bold text-ink-100 mb-4">Pending Network Intents</h2>
+      <div className="ip-card overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left min-w-[640px]">
+            <thead className="bg-ink-900/60 border-b border-ink-700/60 text-ink-500">
+              <tr>
+                <th className="p-4 text-sm font-semibold">Intent ID</th>
+                <th className="p-4 text-sm font-semibold">Route</th>
+                <th className="p-4 text-sm font-semibold">Value</th>
+                <th className="p-4 text-sm font-semibold">Status</th>
+                <th className="p-4 text-sm font-semibold">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-ink-800/60">
+              {INTENTS.map(intent => (
+                <tr key={intent.id} className="hover:bg-ink-900/40 transition-colors">
+                  <td className="p-4 ip-mono text-sm text-ink-300">{intent.id}</td>
+                  <td className="p-4 font-bold text-ink-100">{intent.route}</td>
+                  <td className="p-4 ip-mono text-ink-200 ip-tnum">{intent.value}</td>
+                  <td className={`p-4 ${intent.tone}`}>{intent.status}</td>
+                  <td className="p-4">
+                    {intent.action ? (
+                      <button className="ip-btn ip-btn-primary !text-sm !px-4 !py-2">{intent.action}</button>
+                    ) : (
+                      <span className="text-ink-600 italic text-sm">Completed</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );
