@@ -1,2 +1,5 @@
-node_modules/  
-dist/  
+node_modules/
+dist/
+
+# internal devrel notes / chat logs — not for the public repo
+devrel-agent-context/
