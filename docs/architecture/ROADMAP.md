@@ -126,10 +126,12 @@ LM Studio's strengths we don't have yet, mapped to our stack:
 
 ## Track E — Public landing page (marketing web app)
 
-A **separate** static marketing site where visitors **download the desktop app** and preview the **coming
-mobile app**. Not part of the Electron app. Full plan in [`LANDING_PAGE.md`](./LANDING_PAGE.md): Astro static
-site in `web/`, brand tokens shared with the app, OS-detected downloads sourced from GitHub Releases
-(electron-builder installers), and a mobile "coming soon" waitlist. Details/copy/assets TBD.
+A **separate** static marketing site, publicly branded **Intents Studio**, where visitors **download the
+desktop app** and preview the **coming mobile app**. Not part of the Electron app. Full plan in
+[`landing-page/`](./landing-page/README.md): Astro static site in `web/`, brand tokens shared with the app,
+OS-detected downloads sourced from GitHub Releases (electron-builder installers), a two-pillar positioning
+("local AI studio" + "decentralized P2P network"), a Three.js hero, and a mobile "coming soon" waitlist.
+Details/copy/assets TBD — see [`landing-page/OPEN_QUESTIONS.md`](./landing-page/OPEN_QUESTIONS.md).
 
 ---
 
